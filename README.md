@@ -4,7 +4,7 @@
 
 Synology NAS 파일 관리와 동기화, GitHub 프로젝트 관리, 서버 배포·모니터링을 한곳에서 사용하는 Windows·macOS 데스크톱 앱입니다. NAS의 영상·음악을 앱에서 재생하고 AI 채팅과 로컬 터미널도 사용할 수 있습니다.
 
-![파일 스테이션, 영상·음악 플레이어, 메일, GitHub, 터미널, AI와 동기화 영역이 보이는 NAS 홈](docs/launcher-home.png)
+![파일 스테이션, 영상·음악 플레이어, 메일, GitHub, 터미널, AI와 동기화 영역이 보이는 NAS 홈](docs/screenshots/home-a0.5.1.1.png)
 
 *NAS 홈 화면 · a0.5.1.1 기준 · 예제 데이터*
 
@@ -20,6 +20,100 @@ Synology NAS 파일 관리와 동기화, GitHub 프로젝트 관리, 서버 배�
 메일 단독 모드에서는 메일 화면으로 바로 시작합니다. 계정 추가 후 메일을 이 PC에 저장하며, 상단 왼쪽 설정 버튼에서 사용할 기능을 변경할 수 있습니다. 일반 첨부는 합계 15MB 미만으로 사용할 수 있고, NAS 대용량 공유 링크 첨부는 NAS 연결 모드에서 지원합니다.
 
 터미널의 **저장된 연결 → 백업 저장 / 불러오기**에서 명령어 이름·분류·내용을 JSON 파일로 보관하거나 복원할 수 있습니다. 불러오기는 기존 명령어를 유지하고 동일한 항목은 건너뛰며, 명령어를 실행하지 않습니다.
+
+## 메뉴별 화면
+
+각 메뉴를 누르면 대표 화면과 설명이 펼쳐집니다. 아래 이미지는 **a0.5.1.1 기준 UI에 예제 데이터를 표시한 화면**이며, 실제 개인 계정·서버·파일 정보는 포함하지 않습니다. 앨범아트와 영상 화면도 예제입니다.
+
+<details>
+<summary><strong>파일 스테이션</strong> — 대표 화면 보기</summary>
+
+NAS 폴더와 파일을 격자·목록으로 탐색합니다. 폴더째 업로드, 드래그 앤 드롭, 복사·잘라내기·붙여넣기, 다운로드·이름 변경·압축 풀기를 사용할 수 있습니다.
+
+![파일 스테이션 대표 화면 · 예제 데이터](docs/screenshots/files-a0.5.1.1.png)
+
+</details>
+
+<details>
+<summary><strong>영상 플레이어</strong> — 대표 화면 보기</summary>
+
+NAS 영상을 폴더별로 찾고 앱 안에서 재생합니다. 자막 선택, 재생 위치 이동, 볼륨과 전체 화면 조작을 제공하며 왼쪽 위 버튼으로 홈으로 돌아갑니다.
+
+![영상 플레이어 대표 화면 · 예제 데이터](docs/screenshots/video-a0.5.1.1.png)
+
+</details>
+
+<details>
+<summary><strong>음악 플레이어</strong> — 대표 화면 보기</summary>
+
+왼쪽에서 앨범아트와 재생 상태를 보고, 오른쪽에서 앨범·곡을 선택합니다. 셔플·반복·볼륨을 조절하고, 다른 화면에서는 하단 음악 알림으로 재생을 이어갑니다.
+
+![음악 플레이어 대표 화면 · 예제 데이터](docs/screenshots/music-a0.5.1.1.png)
+
+</details>
+
+<details>
+<summary><strong>메일</strong> — 대표 화면 보기</summary>
+
+IMAP·POP3 계정을 연결해 받은 메일을 저장하고 검색·분류합니다. 새 메일은 전체 작성 화면에서, 답장은 작은 작성창에서 쓸 수 있으며 NAS 없이 메일만 사용할 수도 있습니다.
+
+![메일 대표 화면 · 예제 데이터](docs/screenshots/mail-a0.5.1.1.png)
+
+</details>
+
+<details>
+<summary><strong>GitHub</strong> — 대표 화면 보기</summary>
+
+내 저장소와 접근 권한이 있는 공유·조직 저장소를 등록합니다. 저장소별 최신 커밋을 확인하고 원하는 프로젝트를 동기화 항목으로 연결합니다.
+
+![GitHub 대표 화면 · 예제 데이터](docs/screenshots/github-a0.5.1.1.png)
+
+</details>
+
+<details>
+<summary><strong>터미널</strong> — 대표 화면 보기</summary>
+
+탭별 로컬 터미널 세션을 사용하고 자주 쓰는 명령과 SSH 연결을 분류해 저장합니다. 저장된 명령은 JSON으로 백업·불러오기할 수 있습니다.
+
+![터미널 대표 화면 · 예제 데이터](docs/screenshots/terminal-a0.5.1.1.png)
+
+</details>
+
+<details>
+<summary><strong>백업 · 동기화</strong> — 대표 화면 보기</summary>
+
+홈에 등록한 동기화 영역과 항목을 관리합니다. NAS 폴더와 이 PC의 저장 위치, 자동 확인 간격을 지정하고 항목별로 동기화합니다.
+
+![백업 · 동기화 대표 화면 · 예제 데이터](docs/screenshots/sync-a0.5.1.1.png)
+
+</details>
+
+<details>
+<summary><strong>서버 업데이터</strong> — 대표 화면 보기</summary>
+
+GitHub 릴리스로 프로젝트를 배포하고 실행·정지·로그를 관리합니다. 운영 중인 웹페이지의 응답 상태와 서비스별 일일 보고를 함께 확인합니다.
+
+![서버 업데이터 대표 화면 · 예제 데이터](docs/screenshots/server-a0.5.1.1.png)
+
+</details>
+
+<details>
+<summary><strong>AI 채팅</strong> — 대표 화면 보기</summary>
+
+대화 목록을 관리하고 문서·코드 파일을 첨부해 질문합니다. 추론 강도 선택, 생성 중지, 응답 복사와 대화 검색을 제공합니다.
+
+![AI 채팅 대표 화면 · 예제 데이터](docs/screenshots/ai-a0.5.1.1.png)
+
+</details>
+
+<details>
+<summary><strong>설정</strong> — 대표 화면 보기</summary>
+
+화면 맨 위의 해·달 토글로 다크·라이트 모드를 바꿉니다. 자동 시작, 파일 작업 확인, 압축 풀기 기본 위치, 미디어와 동기화 설정도 관리합니다.
+
+![설정 대표 화면 · 예제 데이터](docs/screenshots/settings-a0.5.1.1.png)
+
+</details>
 
 <details>
 <summary><strong>디자인 · 레이아웃 · 모션 정리 보기</strong></summary>
