@@ -1,6 +1,6 @@
 # SONAC LAUNCHER 디자인 · 레이아웃 · 모션 통합 가이드
 
-[동작하는 HTML 가이드](sonac-launcher-design.html)
+[직접 조작하는 HTML 쇼케이스](index.html) · [상세 HTML 가이드](sonac-launcher-design.html)
 
 ## 문서 사용법
 
