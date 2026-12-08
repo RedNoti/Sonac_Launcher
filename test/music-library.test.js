@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { scanMediaFolders, musicTags, musicStreamTags } = require('../src/music-library');
+const { scanMediaFolders, musicTags, musicStreamTags } = require('../src/media/music-library');
 
 test('NAS music groups tracks by their actual folders and discovers cover images', async () => {
   const lists = {

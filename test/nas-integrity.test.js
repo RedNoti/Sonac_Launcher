@@ -6,8 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash, generateKeyPairSync, sign } = require('node:crypto');
 const test = require('node:test');
-const { payload, manifestName, checkEntries } = require('../src/nas-integrity');
-const { pullFiles } = require('../src/sync');
+const { payload, manifestName, checkEntries } = require('../src/nas/nas-integrity');
+const { pullFiles } = require('../src/sync/sync');
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -66,7 +66,7 @@ test('signed path list rejects traversal and portable filename collisions', () =
 });
 
 test('HTTPS sync preserves an existing file when the received bytes fail the configured SHA-256', async t => {
-  const { syncExternal } = require('../src/areas');
+  const { syncExternal } = require('../src/sync/areas');
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'sonac-link-test-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const root = await fs.realpath(directory);

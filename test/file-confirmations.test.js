@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { confirmOperation } = require('../src/file-confirmations');
+const { confirmOperation } = require('../src/nas/file-confirmations');
 
 test('opting out after accepting a file operation skips subsequent ordinary confirmations', async () => {
   let saved = {};
@@ -54,7 +54,7 @@ test('a failed preference save stops the operation instead of silently pretendin
 
 
 test('extraction opt-out requires an explicit independent preference and ignores legacy shared values', () => {
-  const { skipExtractionConfirmation } = require('../src/file-confirmations');
+  const { skipExtractionConfirmation } = require('../src/nas/file-confirmations');
   assert.equal(skipExtractionConfirmation({skipFileConfirmations:true}), false);
   assert.equal(skipExtractionConfirmation({skipFileConfirmations:true,skipExtractConfirmation:true,extractInPlace:true}), false);
   const settings = {extractPromptPreference:{version:1,skip:true},skipFileConfirmations:false};

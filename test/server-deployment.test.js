@@ -8,7 +8,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { strToU8, zipSync } = require('fflate');
 const undici = require('undici');
-const { releaseAssets, downloadAsset, extractZip, launchSpec, startProcess, stopProcess } = require('../src/server-deployment');
+const { releaseAssets, downloadAsset, extractZip, launchSpec, startProcess, stopProcess } = require('../src/server/server-deployment');
 
 test('a tagged GitHub ZIP can be downloaded, extracted, launched with local configuration and stopped', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sonac-deploy-test-'));

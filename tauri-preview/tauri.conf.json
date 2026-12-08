@@ -12,5 +12,5 @@
       "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
     }
   },
-  "bundle": { "active": false, "icon": ["../src/ui/app.png", "../src/ui/app.ico"] }
+  "bundle": { "active": false, "icon": ["../src/ui/assets/app.png", "../src/ui/assets/app.ico"] }
 }

@@ -3,7 +3,7 @@
 const { Readable } = require('node:stream');
 const { createInterface } = require('node:readline');
 const { setTimeout: delay } = require('node:timers/promises');
-const { httpsFetch } = require('./transport');
+const { httpsFetch } = require('../network/transport');
 
 const reasoningEfforts = ['low', 'high', 'max'];
 const isCount = value => Number.isSafeInteger(value) && value >= 0;

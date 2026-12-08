@@ -7,7 +7,7 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { parseEnv, promisify, stripVTControlCharacters } = require('node:util');
 const { unzipSync } = require('fflate');
-const { httpsFetch } = require('./transport');
+const { httpsFetch } = require('../network/transport');
 
 const zipLimit = 128 * 1024 ** 2;
 const extractedLimit = 384 * 1024 ** 2;

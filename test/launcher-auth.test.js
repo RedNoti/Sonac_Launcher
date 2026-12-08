@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const undici = require('undici');
-const { refreshLauncherSession } = require('../src/launcher-auth');
+const { refreshLauncherSession } = require('../src/auth/launcher-auth');
 
 const config = { apiKey: 'test-web-key', projectId: 'test-project' };
 const saved = { uid: 'uid-a', email: 'before@example.test', refreshToken: 'existing-session' };

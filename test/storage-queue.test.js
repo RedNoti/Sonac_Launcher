@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { StorageQueue } = require('../src/storage-queue');
+const { StorageQueue } = require('../src/nas/storage-queue');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 test('requests wait for full response consumption, including streamed downloads', async () => {

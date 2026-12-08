@@ -3,8 +3,8 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const undici = require('undici');
-const exaone = require('../src/exaone');
-const reports = require('../src/server-reports');
+const exaone = require('../src/ai/exaone');
+const reports = require('../src/server/server-reports');
 
 test('monitoring extracts approved telemetry without retaining log text or arbitrary response fields', async t => {
   const target = reports.monitoringTarget({ name: '웹 서버', url: 'https://example.test/health' });

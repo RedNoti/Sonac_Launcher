@@ -19,9 +19,9 @@ test('light appearance persists without a NAS connection and updates the window 
 });
 
 test('the shared appearance script is served to launcher, terminal and confirmation views',async()=>{
- const {serve}=require('../src/preview');
+ const {serve}=require('../src/media/preview');
  for(const host of ['app','terminal','prompt']){
-  const response=await serve(new Request('sonac://'+host+'/theme.js'),host);
+  const response=await serve(new Request('sonac://'+host+'/shared/theme.js'),host);
   assert.equal(response.status,200);assert((await response.text()).includes('setSonacTheme'));
  }
  assert.equal((await serve(new Request('sonac://terminal/app.js'),'terminal')).status,404);

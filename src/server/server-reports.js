@@ -1,7 +1,7 @@
 'use strict';
 
-const exaone = require('./exaone');
-const { httpsFetch } = require('./transport');
+const exaone = require('../ai/exaone');
+const { httpsFetch } = require('../network/transport');
 
 const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short' });
 const timeFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });

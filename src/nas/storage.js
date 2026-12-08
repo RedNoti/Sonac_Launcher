@@ -1,6 +1,6 @@
 'use strict';
 
-const { httpsFetch, pinnedDispatcher } = require('./transport');
+const { httpsFetch, pinnedDispatcher } = require('../network/transport');
 const { StorageQueue } = require('./storage-queue');
 const requestQueue = new StorageQueue();
 

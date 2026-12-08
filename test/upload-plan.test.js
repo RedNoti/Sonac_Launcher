@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const vm = require('node:vm');
-const { uploadPlan } = require('../src/upload-plan');
+const { uploadPlan } = require('../src/nas/upload-plan');
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sonac-folder-upload-'));

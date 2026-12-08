@@ -3,7 +3,7 @@ const {test}=require('node:test');const assert=require('node:assert/strict');con
 const tool=name=>{try{execFileSync(name,['--help'],{stdio:'ignore'});return true;}catch(error){return error.code!=='ENOENT';}};
 test('Windows MSI has first-install options, directory recovery, and post-install shortcut selection',async t=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'sonac-msi-options-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));const source=path.join(dir,'source'),tables=path.join(dir,'tables');await fs.mkdir(path.join(source,'resources'),{recursive:true});await fs.mkdir(tables);
- await fs.writeFile(path.join(source,'sonac launcher.exe'),'fixture');await fs.copyFile(require.resolve('../src/ui/app.ico'),path.join(source,'SonacLauncher.ico'));await fs.copyFile(require.resolve('../scripts/windows-shortcut.ps1'),path.join(source,'resources/windows-shortcut.ps1'));
+ await fs.writeFile(path.join(source,'sonac launcher.exe'),'fixture');await fs.copyFile(require.resolve('../src/ui/assets/app.ico'),path.join(source,'SonacLauncher.ico'));await fs.copyFile(require.resolve('../scripts/windows-shortcut.ps1'),path.join(source,'resources/windows-shortcut.ps1'));
  const {writeMsiSource,writeUninstallAction,writeShortcutProperties}=await import('../scripts/windows-msi.mjs');const {writeInstallerUI,firstInstall}=await import('../scripts/windows-installer-ui.mjs');
  const wxs=path.join(dir,'fixture.wxs');await writeMsiSource(source,wxs,{name:'sonac launcher',version:'0.4.12'});const imports=await writeInstallerUI(tables);const action=path.join(tables,'CustomAction.idt');await writeUninstallAction(action);const shortcutProperties=path.join(tables,'MsiShortcutProperty.idt');await writeShortcutProperties(shortcutProperties,'kr.sonac.launcher');
  const rows=name=>fs.readFile(path.join(tables,name+'.idt'),'utf8');
@@ -24,7 +24,7 @@ test('Windows MSI has first-install options, directory recovery, and post-instal
  assert.match(readTable('CustomAction'),/MaintainDesktopShortcut/u);assert.match(readTable('ControlEvent'),/SetTargetPath\tINSTALLFOLDER/u);
 });
 test('Windows update helper keeps the running install directory and skips setup dialogs',async()=>{
- const source=await fs.readFile(require.resolve('../src/updater'),'utf8');
+ const source=await fs.readFile(require.resolve('../src/updates/updater'),'utf8');
  assert.match(source,/\[string\]\$InstalledExecutable/u);assert.match(source,/\$installed = \$InstalledExecutable/u);
  assert.match(source,/SONAC_UPDATE=1 INSTALLFOLDER=/u);assert.match(source,/record\.version, executable\]/u);
  assert(source.indexOf('Set-Content -LiteralPath $ready')<source.indexOf('$parent.WaitForExit'));
@@ -33,7 +33,7 @@ test('Windows update helper keeps the running install directory and skips setup 
 });
 
 test('update helper passes a canonical install folder without a dot component and escapes a root trailing slash', async () => {
- const source=await fs.readFile(require.resolve('../src/updater'),'utf8');
+ const source=await fs.readFile(require.resolve('../src/updates/updater'),'utf8');
  assert(source.includes('$installed = [IO.Path]::GetFullPath($installed)'));
  assert(source.includes('$installDirectory = [IO.Path]::GetDirectoryName($installed)'));
  assert(!source.includes('Join-Path (Split-Path -Parent $installed) "."'));

@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');const {openAsBlob}=require('node:fs');
-const {createMailAttachments,LIMIT}=require('../src/mail-attachments');
+const {createMailAttachments,LIMIT}=require('../src/mail/mail-attachments');
 test('regular attachments use local files while 15MB files upload to Synology home and use NAS links',async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mail-attachments-'));const small=path.join(dir,'small.txt'),large=path.join(dir,'large.zip');await fs.writeFile(small,'Hello');const file=await fs.open(large,'w');await file.truncate(LIMIT);await file.close();
  let picked=[small],shared,uploaded,profile={provider:'synology',url:'https://nas.test',user:'me'};
@@ -22,7 +22,7 @@ test('a changed regular file cannot silently be sent after selecting it',async()
 });
 
 test('standalone mail supports local attachments and rejects NAS access or large links before any upload',async()=>{
- const {mailContext}=require('../src/mail-handlers');
+ const {mailContext}=require('../src/mail/mail-handlers');
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mail-standalone-files-'));
  const small=path.join(dir,'note.txt'),large=path.join(dir,'large.zip');
  await fs.writeFile(small,'Local attachment');const handle=await fs.open(large,'w');await handle.truncate(LIMIT);await handle.close();

@@ -5,9 +5,9 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { profileBinding, seal, unseal } = require('../src/credentials');
-const { httpsFetch, certificatePin } = require('../src/transport');
-const { createPreview, clearPreview, serve } = require('../src/preview');
+const { profileBinding, seal, unseal } = require('../src/auth/credentials');
+const { httpsFetch, certificatePin } = require('../src/network/transport');
+const { createPreview, clearPreview, serve } = require('../src/media/preview');
 
 test('saved credentials cannot be restored for another server, user or public-key pin', async () => {
   const safeStorage = {
@@ -49,7 +49,7 @@ test('preview serves the approved open file even when the original pathname is r
   assert.equal(first.status, 206);
   assert.equal(await first.text(), 'selected');
   assert.equal(await (await serve(new Request(url))).text(), 'selected file');
-  assert.equal((await serve(new Request('sonac://terminal/terminal.html'))).status, 404);
+  assert.equal((await serve(new Request('sonac://terminal/terminal/terminal.html'))).status, 404);
   assert.equal((await serve(new Request('sonac://app/index.html'), 'terminal')).status, 404);
 });
 
@@ -116,7 +116,7 @@ test('large NAS video serves downloaded bytes before the rest arrives and can ca
 });
 
 test('GitHub lists collaborator repositories and checks access without requiring ownership', async t => {
-  const { repositories, requireRepositoryAccess } = require('../src/github');
+  const { repositories, requireRepositoryAccess } = require('../src/github/github');
   const signal = new AbortController().signal;
   const token = 'fixture-token';
   t.mock.method(require('undici'), 'fetch', async (input, options) => {

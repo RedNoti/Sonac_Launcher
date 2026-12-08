@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { setImmediate: nextTurn } = require('node:timers/promises');
 const test = require('node:test');
 const undici = require('undici');
-const { chat, queuedChat, summarizeTitle, relayEndpoint } = require('../src/exaone');
+const { chat, queuedChat, summarizeTitle, relayEndpoint } = require('../src/ai/exaone');
 
 const messages = [{ role: 'user', content: 'Hello' }];
 

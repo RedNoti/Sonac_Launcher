@@ -2,32 +2,32 @@
 
 const { app, BrowserWindow, Menu, Tray, WebContentsView, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell } = require('electron');
 const { execFileSync } = require('node:child_process');
-const { createKeychainRecovery } = require('./keychain-recovery');
+const { createKeychainRecovery } = require('./auth/keychain-recovery');
 const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const tls = require('node:tls');
 const { setTimeout: delay } = require('node:timers/promises');
-const { storage, endpoint, remotePath, childPath, openAsBlob, networkFailure } = require('./storage');
-const { certificatePin } = require('./transport');
-const { profileBinding, wrapped, seal: sealValue, unseal: unsealValue } = require('./credentials');
-const { LAYOUT_FILE, cleanLayout, pullFiles, scanMissing, downloadFile, downloadSelection, guardedFolder } = require('./sync');
-const { origin, createPreview, clearPreview, compatibleVideo, serve } = require('./preview');
-const { createUpdater, windowsInstallNotice } = require('./updater');
-const { signInWithEmail, refreshLauncherSession } = require('./launcher-auth');
-const exaone = require('./exaone');
-const { extractAttachment, withAttachments, fileLimit, textLimit, attachmentLimit } = require('./ai-attachments');
-const { scanMediaFolders, musicTags, musicStreamTags, coverFile, readArtwork } = require('./music-library');
-const reports = require('./server-reports');
-const deployment = require('./server-deployment');
-const { confirmOperation, skipExtractionConfirmation } = require('./file-confirmations');
-const { normalizeSelection, savedFeatures, modeForFeatures } = require('./usage-features');
-const terminalBackup = require('./terminal-command-backup');
-const { uploadPlan } = require('./upload-plan');
-const { manifestName } = require('./nas-integrity');
-const github = require('./github');
-const { fileName, syncExternal } = require('./areas');
+const { storage, endpoint, remotePath, childPath, openAsBlob, networkFailure } = require('./nas/storage');
+const { certificatePin } = require('./network/transport');
+const { profileBinding, wrapped, seal: sealValue, unseal: unsealValue } = require('./auth/credentials');
+const { LAYOUT_FILE, cleanLayout, pullFiles, scanMissing, downloadFile, downloadSelection, guardedFolder } = require('./sync/sync');
+const { origin, createPreview, clearPreview, compatibleVideo, serve } = require('./media/preview');
+const { createUpdater, windowsInstallNotice } = require('./updates/updater');
+const { signInWithEmail, refreshLauncherSession } = require('./auth/launcher-auth');
+const exaone = require('./ai/exaone');
+const { extractAttachment, withAttachments, fileLimit, textLimit, attachmentLimit } = require('./ai/ai-attachments');
+const { scanMediaFolders, musicTags, musicStreamTags, coverFile, readArtwork } = require('./media/music-library');
+const reports = require('./server/server-reports');
+const deployment = require('./server/server-deployment');
+const { confirmOperation, skipExtractionConfirmation } = require('./nas/file-confirmations');
+const { normalizeSelection, savedFeatures, modeForFeatures } = require('./app/usage-features');
+const terminalBackup = require('./terminal/terminal-command-backup');
+const { uploadPlan } = require('./nas/upload-plan');
+const { manifestName } = require('./nas/nas-integrity');
+const github = require('./github/github');
+const { fileName, syncExternal } = require('./sync/areas');
 
 const { productName, version, releaseVersion = version, updatePublicKey, updateRepository, updateChannel,
   firebaseConfig: bundledFirebaseConfig } = require('../package.json');
@@ -35,16 +35,16 @@ protocol.registerSchemesAsPrivileged([{
   scheme: 'sonac', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true }
 }]);
 app.setName(productName);
-const windowsShell=require('./windows-shell');
+const windowsShell=require('./platform/windows-shell');
 app.setAppUserModelId(windowsShell.APP_ID);
 if (tls.getCACertificates && tls.setDefaultCACertificates) {
   tls.setDefaultCACertificates([...tls.getCACertificates('default'), ...tls.getCACertificates('system')]);
 }
 
 const page = origin + '/index.html';
-const terminalPage = 'sonac://terminal/terminal.html';
-const promptPage = 'sonac://prompt/prompt.html';
-const iconPath = path.join(__dirname, 'ui', 'app.png');
+const terminalPage = 'sonac://terminal/terminal/terminal.html';
+const promptPage = 'sonac://prompt/dialogs/prompt.html';
+const iconPath = path.join(__dirname, 'ui', 'assets', 'app.png');
 let windowsIconPath;
 let windowsIcon;
 let windowsIconTimer;
@@ -332,7 +332,7 @@ function showWindow() {
     backgroundColor: db?.lightMode ? '#eef1f5' : '#101115', title: productName, icon: windowsIcon&&!windowsIcon.isEmpty()?windowsIcon:iconPath, autoHideMenuBar: true,
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' } : {}),
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true,
+      preload: path.join(__dirname, 'app', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true,
       additionalArguments: ['--sonac-light-mode=' + (db?.lightMode === true)],
       partition: 'launcher', devTools: !app.isPackaged
     }
@@ -376,7 +376,7 @@ function installTray() {
     return;
   }
   if (!tray) {
-    const trayImage = mac ? path.join(__dirname, 'ui', 'tray.png') : iconPath;
+    const trayImage = mac ? path.join(__dirname, 'ui', 'assets', 'tray.png') : iconPath;
     const icon = nativeImage.createFromPath(trayImage).resize({ width: 18, height: 18 });
     if (mac) icon.setTemplateImage(true);
     tray = new Tray(icon);
@@ -584,7 +584,7 @@ function needConnection() {
 function needMailContext() {
   const features = savedFeatures(db);
   if (!features.includes('mail')) throw new Error('사용할 기능에서 메일을 선택하세요.');
-  return require('./mail-handlers').mailContext(current || features.includes('nas') ? db.usageMode : 'mail', current);
+  return require('./mail/mail-handlers').mailContext(current || features.includes('nas') ? db.usageMode : 'mail', current);
 }
 
 async function aiConnection() {
@@ -1104,7 +1104,7 @@ function showPrompt(details) {
   if (!window || window.isDestroyed() || !window.isVisible()) return Promise.resolve(false);
   const view = new WebContentsView({
     webPreferences: {
-      partition: 'prompt', preload: path.join(__dirname, 'prompt-preload.js'),
+      partition: 'prompt', preload: path.join(__dirname, 'dialogs', 'prompt-preload.js'),
       additionalArguments: ['--sonac-light-mode=' + (db?.lightMode === true)],
       sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: !app.isPackaged
     }
@@ -2104,8 +2104,8 @@ function registerHandlers() {
       }
     });
   }, 'prompt');
-  const mailAttachments=require('./mail-attachments').createMailAttachments({needConnection:needMailContext,operate,dialog,window:()=>window,selectedEntries,requireRemoteWrites,openAsBlob});
-  require('./mail-handlers').registerMailHandlers({bind,needConnection:needMailContext,dataDirectory:()=>app.getPath('userData'),safeStorage,seal,unseal,attachments:mailAttachments});
+  const mailAttachments=require('./mail/mail-attachments').createMailAttachments({needConnection:needMailContext,operate,dialog,window:()=>window,selectedEntries,requireRemoteWrites,openAsBlob});
+  require('./mail/mail-handlers').registerMailHandlers({bind,needConnection:needMailContext,dataDirectory:()=>app.getPath('userData'),safeStorage,seal,unseal,attachments:mailAttachments});
   bind('state', status);
   bind('setPreference', setPreference);
   bind('checkUpdate', async () => {
@@ -2967,7 +2967,7 @@ function registerHandlers() {
       return;
     }
     const view = terminalView = new WebContentsView({
-      webPreferences: { partition: 'terminal', preload: path.join(__dirname, 'terminal-preload.js'),
+      webPreferences: { partition: 'terminal', preload: path.join(__dirname, 'terminal', 'terminal-preload.js'),
         additionalArguments: ['--sonac-light-mode=' + (db?.lightMode === true)],
         sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: !app.isPackaged }
     });
@@ -3163,7 +3163,7 @@ if (!app.requestSingleInstanceLock()) {
       }, { role: 'windowMenu' }]);
       menuBarItem = menu.getMenuItemById('menu-bar-icon');
       Menu.setApplicationMenu(menu);
-      app.dock.setIcon(path.join(__dirname, 'ui', 'dock.png'));
+      app.dock.setIcon(path.join(__dirname, 'ui', 'assets', 'dock.png'));
     }
     if (db.usageMode === 'server') void restoreServerSession().catch(() => {});
     else void restore().catch(() => {});

@@ -1,6 +1,6 @@
 'use strict';
 
-const { httpsFetch } = require('./transport');
+const { httpsFetch } = require('../network/transport');
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -8,10 +8,10 @@ const { createWriteStream } = require('node:fs');
 const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
 const { unzipSync } = require('fflate/browser');
-const { sha256 } = require('./update-manifest');
+const { sha256 } = require('../updates/update-manifest');
 const { getStat, guardedFolder } = require('./sync');
-const { safeName: fileName } = require('./nas-integrity');
-const github = require('./github');
+const { safeName: fileName } = require('../nas/nas-integrity');
+const github = require('../github/github');
 
 const maxZip = 64 * 1024 * 1024;
 const maxExpanded = 256 * 1024 * 1024;

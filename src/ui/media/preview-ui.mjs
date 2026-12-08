@@ -5,7 +5,7 @@ async function read(url, signal) {
 }
 
 async function renderPDF(url, body, controls, status, signal) {
-  const pdf = await import('./vendor/pdfjs/build/pdf.min.mjs');
+  const pdf = await import('../vendor/pdfjs/build/pdf.min.mjs');
   const data = new Uint8Array(await (await read(url, signal)).arrayBuffer());
   const resources = new URL('./vendor/pdfjs/', location.href).href;
   signal.throwIfAborted();
@@ -64,7 +64,7 @@ async function renderPDF(url, body, controls, status, signal) {
 }
 
 async function renderWord(url, body, signal) {
-  const { unzipSync } = await import('./vendor/fflate.mjs');
+  const { unzipSync } = await import('../vendor/fflate.mjs');
   const data = new Uint8Array(await (await read(url, signal)).arrayBuffer());
   signal.throwIfAborted();
   const xml = unzipSync(data, {

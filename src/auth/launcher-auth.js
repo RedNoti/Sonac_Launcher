@@ -2,7 +2,7 @@
 
 const { initializeApp, deleteApp } = require('firebase/app');
 const { initializeAuth, inMemoryPersistence, signInWithEmailAndPassword } = require('firebase/auth');
-const { httpsFetch } = require('./transport');
+const { httpsFetch } = require('../network/transport');
 
 async function signInWithEmail({ firebaseConfig, email, password, signal }) {
   signal.throwIfAborted();

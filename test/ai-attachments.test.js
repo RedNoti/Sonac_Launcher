@@ -5,7 +5,7 @@ const test = require('node:test');
 const { zipSync } = require('fflate');
 const { utils, write } = require('cfb');
 const { deflateRawSync } = require('node:zlib');
-const { extractAttachment, withAttachments } = require('../src/ai-attachments');
+const { extractAttachment, withAttachments } = require('../src/ai/ai-attachments');
 
 const archive = files => Buffer.from(zipSync(Object.fromEntries(Object.entries(files)
   .map(([name, xml]) => [name, Buffer.from(xml)]))));

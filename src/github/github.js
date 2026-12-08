@@ -1,6 +1,6 @@
 'use strict';
 
-const { httpsFetch } = require('./transport');
+const { httpsFetch } = require('../network/transport');
 
 const origin = 'https://api.github.com';
 

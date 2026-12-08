@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path'),vm=require('node:vm');
-const backup=require('../src/terminal-command-backup');
+const backup=require('../src/terminal/terminal-command-backup');
 const item={id:'existing-id',name:'서버 상태',category:'운영',command:'ssh user@server.example "systemctl status app"'};
 
 test('command backup round-trips names, categories and command text without machine-specific IDs',()=>{

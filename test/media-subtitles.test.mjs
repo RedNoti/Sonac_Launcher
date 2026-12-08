@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { subtitleVtt } from '../src/ui/media-subtitles.mjs';
+import { subtitleVtt } from '../src/ui/media/media-subtitles.mjs';
 
 test('SRT converts cue timings and preserves text, including Korean', () => {
   const bytes = Buffer.from('\uFEFF1\r\n00:00:01,250 --> 00:00:03,500\r\n안녕하세요\r\n두 번째 줄\r\n');

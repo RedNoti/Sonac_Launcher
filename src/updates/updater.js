@@ -1,6 +1,6 @@
 'use strict';
 
-const { httpsFetch } = require('./transport');
+const { httpsFetch } = require('../network/transport');
 
 const { createHash, createPublicKey } = require('node:crypto');
 const { spawn } = require('node:child_process');

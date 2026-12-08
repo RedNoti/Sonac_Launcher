@@ -1,9 +1,9 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
-const {APP_ID,stableIcon,details,repairShortcuts}=require('../src/windows-shell');
+const {APP_ID,stableIcon,details,repairShortcuts}=require('../src/platform/windows-shell');
 test('Windows shell icon is outside versioned installs and identical icons are not replaced',async t=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'sonac-shell-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
- const source=path.join(dir,'installer.ico');await fs.copyFile(require.resolve('../src/ui/app.ico'),source);
+ const source=path.join(dir,'installer.ico');await fs.copyFile(require.resolve('../src/ui/assets/app.ico'),source);
  const asset=await stableIcon(source,path.join(dir,'LocalAppData','SonacLauncher','Assets'));const before=await fs.stat(asset);
  assert.equal(asset,await stableIcon(source,path.dirname(asset)));assert.equal((await fs.stat(asset)).mtimeMs,before.mtimeMs);
  const result=details('D:\\Apps\\sonac launcher.exe',asset,'sonac launcher');assert.equal(result.appId,APP_ID);assert.equal(result.appIconPath,asset);assert.equal(result.relaunchCommand,'"D:\\Apps\\sonac launcher.exe"');assert.equal(result.relaunchDisplayName,'sonac launcher');

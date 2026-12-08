@@ -1,8 +1,8 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { seal, unseal } = require('../src/credentials');
-const { createKeychainRecovery } = require('../src/keychain-recovery');
+const { seal, unseal } = require('../src/auth/credentials');
+const { createKeychainRecovery } = require('../src/auth/keychain-recovery');
 const binding = 'fixture-server';
 const payload = JSON.stringify({ binding, value: { password: 'fixture-only' } });
 const record = { version: 2, ciphertext: Buffer.from(payload).toString('base64') };

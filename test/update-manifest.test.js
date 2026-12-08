@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { promisify } = require('node:util');
-const { compareVersions, installerName, manifestBytes, parseTag, readManifest } = require('../src/update-manifest');
+const { compareVersions, installerName, manifestBytes, parseTag, readManifest } = require('../src/updates/update-manifest');
 
 test('updates accept only a signed record for the expected platform and bytes', () => {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -25,7 +25,7 @@ test('updates accept only a signed record for the expected platform and bytes', 
 });
 
 test('GitHub release assets accept GitHub redirects and reject another repository or host', async t => {
-  const { releaseAsset } = require('../src/updater');
+  const { releaseAsset } = require('../src/updates/updater');
   const repository = 'test/launcher';
   const name = 'latest-win-x64.json';
   const signal = new AbortController().signal;
@@ -47,7 +47,7 @@ test('GitHub release assets accept GitHub redirects and reject another repositor
 });
 
 test('release channels include compatible prereleases and support same-version promotion', () => {
-  const { selectRelease } = require('../src/updater');
+  const { selectRelease } = require('../src/updates/updater');
   const target = 'win-x64';
   const record = (tag, options = {}) => ({
     tag_name: tag, prerelease: tag[0] !== 'R', assets: ['latest-win-x64.json', installerName(tag.slice(1), target)]
@@ -72,7 +72,7 @@ test('the release channel is covered by the manifest signature', () => {
 });
 
 test('release tags, version ordering and signed manifests support up to five numeric components', () => {
-  const { selectRelease } = require('../src/updater');
+  const { selectRelease } = require('../src/updates/updater');
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   const target = 'mac-arm64';
   const version = '0.2.10.0.1';
@@ -94,7 +94,7 @@ test('release tags, version ordering and signed manifests support up to five num
 });
 
 test('release discovery uses a saved token and falls back for an expired token', async t => {
-  const { discoverReleases } = require('../src/updater');
+  const { discoverReleases } = require('../src/updates/updater');
   const replies = [Response.json([]), new Response('', { status: 401 }), Response.json([]),
     new Response('', { status: 429, headers: { 'Retry-After': '60' } })];
   const fetch = t.mock.method(require('undici'), 'fetch', async (url, options) => {
@@ -111,7 +111,7 @@ test('release discovery uses a saved token and falls back for an expired token',
 });
 
 test('Windows update results distinguish successful installs, reboot requirements and MSI failures', async t => {
-  const { windowsInstallNotice } = require('../src/updater');
+  const { windowsInstallNotice } = require('../src/updates/updater');
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'sonac-update-result-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const logs = path.join(directory, 'update-logs');
@@ -136,7 +136,7 @@ test('Windows update results distinguish successful installs, reboot requirement
 });
 
 test('Windows PowerShell runs the update helper after the launcher exits', { skip: process.platform !== 'win32' }, async t => {
-  const { launchWindowsHelper } = require('../src/updater');
+  const { launchWindowsHelper } = require('../src/updates/updater');
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'sonac-update-handoff-'));
   t.after(() => fs.rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const script = path.join(cwd, 'install fixture.ps1');
@@ -160,7 +160,7 @@ test('Windows PowerShell runs the update helper after the launcher exits', { ski
     '});'
   ].join('\n');
   await promisify(execFile)(process.execPath,
-    ['-e', launcher, require.resolve('../src/updater'), script, marker],
+    ['-e', launcher, require.resolve('../src/updates/updater'), script, marker],
     { cwd, windowsHide: true, timeout: 20000 });
   const deadline = Date.now() + 5000;
   const result = path.join(cwd, 'helper-finished');

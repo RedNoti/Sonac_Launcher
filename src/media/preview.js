@@ -11,26 +11,26 @@ const os = require('node:os');
 const path = require('node:path');
 
 const origin = 'sonac://app';
-const ui = path.join(__dirname, 'ui');
-const dependencies = path.join(__dirname, '..', 'node_modules');
+const ui = path.join(__dirname, '..', 'ui');
+const dependencies = path.join(__dirname, '..', '..', 'node_modules');
 const files = {
   'index.html': 'text/html; charset=utf-8',
-  'style.css': 'text/css; charset=utf-8',
-  'theme.js': 'text/javascript; charset=utf-8',
-  'mail-ui.js': 'text/javascript; charset=utf-8',
+  'styles/style.css': 'text/css; charset=utf-8',
+  'shared/theme.js': 'text/javascript; charset=utf-8',
+  'mail/mail-ui.js': 'text/javascript; charset=utf-8',
   'app.js': 'text/javascript; charset=utf-8',
-  'workspace-ui.js': 'text/javascript; charset=utf-8',
-  'notice-dock.js': 'text/javascript; charset=utf-8',
-  'icons.js': 'text/javascript; charset=utf-8',
-  'preview-ui.mjs': 'text/javascript; charset=utf-8',
-  'media-subtitles.mjs': 'text/javascript; charset=utf-8',
-  'terminal-ui.mjs': 'text/javascript; charset=utf-8',
-  'terminal.html': 'text/html; charset=utf-8',
-  'prompt.html': 'text/html; charset=utf-8',
-  'prompt.js': 'text/javascript; charset=utf-8',
-  'app.png': 'image/png',
-  'brand-dark.png': 'image/png',
-  'brand-light.png': 'image/png'
+  'workspace/workspace-ui.js': 'text/javascript; charset=utf-8',
+  'shared/notice-dock.js': 'text/javascript; charset=utf-8',
+  'shared/icons.js': 'text/javascript; charset=utf-8',
+  'media/preview-ui.mjs': 'text/javascript; charset=utf-8',
+  'media/media-subtitles.mjs': 'text/javascript; charset=utf-8',
+  'terminal/terminal-ui.mjs': 'text/javascript; charset=utf-8',
+  'terminal/terminal.html': 'text/html; charset=utf-8',
+  'dialogs/prompt.html': 'text/html; charset=utf-8',
+  'dialogs/prompt.js': 'text/javascript; charset=utf-8',
+  'assets/app.png': 'image/png',
+  'assets/brand-dark.png': 'image/png',
+  'assets/brand-light.png': 'image/png'
 };
 const vendorFiles = {
   'fflate.mjs': ['fflate/esm/browser.js', 'text/javascript'],
@@ -274,12 +274,12 @@ async function* fileBytes(job, start, end, signal) {
 
 async function serve(request, hostname = 'app') {
   const url = new URL(request.url);
-  const terminal = new Set(['/terminal.html', '/terminal-ui.mjs', '/style.css', '/theme.js', '/vendor/xterm.css',
+  const terminal = new Set(['/terminal/terminal.html', '/terminal/terminal-ui.mjs', '/styles/style.css', '/shared/theme.js', '/vendor/xterm.css',
     '/vendor/xterm.mjs', '/vendor/fit.mjs']);
-  const prompt = new Set(['/prompt.html', '/prompt.js', '/style.css', '/theme.js']);
-  const allowed = hostname === 'terminal' ? terminal.has(url.pathname) || url.pathname === '/icons.js' :
-    hostname === 'prompt' ? prompt.has(url.pathname) || url.pathname === '/icons.js' :
-      ['/style.css','/theme.js'].includes(url.pathname) || (!terminal.has(url.pathname) && !prompt.has(url.pathname));
+  const prompt = new Set(['/dialogs/prompt.html', '/dialogs/prompt.js', '/styles/style.css', '/shared/theme.js']);
+  const allowed = hostname === 'terminal' ? terminal.has(url.pathname) || url.pathname === '/shared/icons.js' :
+    hostname === 'prompt' ? prompt.has(url.pathname) || url.pathname === '/shared/icons.js' :
+      ['/styles/style.css','/shared/theme.js'].includes(url.pathname) || (!terminal.has(url.pathname) && !prompt.has(url.pathname));
   if (url.protocol !== 'sonac:' || url.host !== hostname || !['GET', 'HEAD'].includes(request.method) || !allowed) {
     return new Response(null, { status: 404 });
   }

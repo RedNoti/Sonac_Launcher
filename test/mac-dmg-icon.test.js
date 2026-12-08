@@ -7,7 +7,7 @@ test('DMG custom file icon is readable by macOS and survives the distribution ZI
  const {iconResourceFork}=await import('../scripts/mac-dmg.mjs');
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'sonac-dmg-icon-test-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
  const icon=path.join(dir,'app.icns'),file=path.join(dir,'fixture.dmg'),zip=path.join(dir,'fixture.zip'),restored=path.join(dir,'restored');
- execFileSync('/usr/bin/sips',['-s','format','icns',require.resolve('../src/ui/dock.png'),'--out',icon],{stdio:'ignore'});
+ execFileSync('/usr/bin/sips',['-s','format','icns',require.resolve('../src/ui/assets/dock.png'),'--out',icon],{stdio:'ignore'});
  const fork=iconResourceFork(await fs.readFile(icon));
  await fs.writeFile(file,'unchanged disk image bytes');await fs.writeFile(file+'/..namedfork/rsrc',fork);
  execFileSync('/usr/bin/SetFile',['-a','C',file]);

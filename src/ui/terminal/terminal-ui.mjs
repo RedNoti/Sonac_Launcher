@@ -1,5 +1,5 @@
-import { Terminal } from './vendor/xterm.mjs';
-import { FitAddon } from './vendor/fit.mjs';
+import { Terminal } from '../vendor/xterm.mjs';
+import { FitAddon } from '../vendor/fit.mjs';
 
 const api = window.terminal;
 const body = document.querySelector('#terminal-body');

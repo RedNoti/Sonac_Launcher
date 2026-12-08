@@ -311,6 +311,6 @@
 | `sonac-launcher-setup.html` / `.md` | 초기 설정 카드·단계 진행 |
 | `theme-toggle.html` / `.md` | 해·달·글로우·파동 |
 
-현재 구현을 확인한 프로젝트 파일: `src/ui/style.css`, `src/ui/index.html`, `src/ui/app.js`, `src/ui/icons.js`, `src/ui/workspace-ui.js`, `src/ui/notice-dock.js`, `src/ui/terminal-ui.mjs`, `src/ui/mail-ui.js`, `src/server-reports.js`.
+현재 구현을 확인한 프로젝트 파일: `src/ui/styles/style.css`, `src/ui/index.html`, `src/ui/app.js`, `src/ui/shared/icons.js`, `src/ui/workspace/workspace-ui.js`, `src/ui/shared/notice-dock.js`, `src/ui/terminal/terminal-ui.mjs`, `src/ui/mail/mail-ui.js`, `src/server/server-reports.js`.
 
 문서 우선순위는 이후 확정한 사용자 변경 → 현재 앱 구현 → 원본 디자인 참고 순입니다. 데모를 수정해도 앱의 기능 구현이 자동으로 바뀌지 않으므로 실제 적용 시 두 파일을 함께 갱신합니다.

@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; connect-src 'self'; worker-src 'self'; font-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
   <title>sonac launcher</title>
-  <script src="theme.js"></script>
-  <link rel="stylesheet" href="style.css">
-  <script defer src="browser-preview.js"></script>
-  <script defer src="icons.js"></script>
-  <script defer src="workspace-ui.js"></script>
-  <script defer src="notice-dock.js"></script>
-  <script defer src="mail-ui.js"></script>
+  <script src="shared/theme.js"></script>
+  <link rel="stylesheet" href="styles/style.css">
+  <script defer src="preview/browser-preview.js"></script>
+  <script defer src="shared/icons.js"></script>
+  <script defer src="workspace/workspace-ui.js"></script>
+  <script defer src="shared/notice-dock.js"></script>
+  <script defer src="mail/mail-ui.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -19,7 +19,7 @@
     <div id="usage-form" class="usage-card">
       <div class="usage-steps">
         <section class="usage-step" aria-labelledby="usage-welcome">
-          <img class="usage-logo" src="app.png" width="64" height="64" alt="">
+          <img class="usage-logo" src="assets/app.png" width="64" height="64" alt="">
           <h1 id="usage-welcome" tabindex="-1">SONAC LAUNCHER에<br>오신 것을 환영합니다</h1>
         </section>
         <section class="usage-step" aria-labelledby="usage-choose" hidden>
@@ -78,8 +78,8 @@
     <section id="signin-sources" class="signin-sources" aria-labelledby="signin-brand" inert>
       <div class="signin-brand">
         <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="brand-dark.png">
-          <img src="brand-light.png" width="52" height="52" alt="">
+          <source media="(prefers-color-scheme: dark)" srcset="assets/brand-dark.png">
+          <img src="assets/brand-light.png" width="52" height="52" alt="">
         </picture>
         <h1 id="signin-brand">SONAC LAUNCHER</h1>
       </div>
@@ -394,7 +394,7 @@
       <div class="home-content">
         <header class="page-header">
           <div class="home-brand">
-            <img src="brand-dark.png" width="32" height="32" alt="">
+            <img src="assets/brand-dark.png" width="32" height="32" alt="">
             <h1>SONAC LAUNCHER</h1>
           </div>
           <div class="header-actions">

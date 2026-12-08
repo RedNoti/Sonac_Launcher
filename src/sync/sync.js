@@ -6,9 +6,9 @@ const { createWriteStream } = require('node:fs');
 const { createHash, randomUUID } = require('node:crypto');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const { childPath, networkFailure } = require('./storage');
-const { manifestName, safeName, readSignedFiles } = require('./nas-integrity');
-const { sha256 } = require('./update-manifest');
+const { childPath, networkFailure } = require('../nas/storage');
+const { manifestName, safeName, readSignedFiles } = require('../nas/nas-integrity');
+const { sha256 } = require('../updates/update-manifest');
 
 const LAYOUT_FILE = 'sonac-launcher.config.json';
 const LAYOUT_LIMIT = 65536;

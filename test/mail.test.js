@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test');const assert=require('node:assert/strict');const {Duplex,PassThrough}=require('node:stream');
-const mail=require('../src/mail-service');
+const mail=require('../src/mail/mail-service');
 function fixture(){const input=new PassThrough(),output=new PassThrough();const socket=Duplex.from({readable:input,writable:output});socket.setTimeout=()=>{};const client=new mail.PopSession(socket);return {input,output,socket,client};}
 test('mail connection validation prevents command injection and preserves password spaces',()=>{
  const c={protocol:'pop3',email:'me@example.test',password:' leading and trailing ',host:'localhost',port:995};assert.equal(mail.config(c).password,c.password);
@@ -25,7 +25,7 @@ test('mail account storage binds secrets to NAS, requires a fresh test and retai
  const seals=new Map();
  try{
   mail.testAccount=async()=>['connected'];let turn=0;mail.syncAccount=async()=>({folders:[],retain:true,messages:turn++?[]:[{id:'pop:1',folder:'INBOX',text:'retained',read:false}]});
-  require('../src/mail-handlers').registerMailHandlers({bind:(n,f)=>handlers[n]=f,needConnection:()=>({profile}),dataDirectory:()=>dir,safeStorage:{},seal:async(_,binding,value)=>{const id='cipher-'+seals.size;seals.set(id,{binding,value});return id;},unseal:async(_,id,binding)=>{assert.equal(seals.get(id).binding,binding);return seals.get(id).value;}});
+  require('../src/mail/mail-handlers').registerMailHandlers({bind:(n,f)=>handlers[n]=f,needConnection:()=>({profile}),dataDirectory:()=>dir,safeStorage:{},seal:async(_,binding,value)=>{const id='cipher-'+seals.size;seals.set(id,{binding,value});return id;},unseal:async(_,id,binding)=>{assert.equal(seals.get(id).binding,binding);return seals.get(id).value;}});
   const config={protocol:'pop3',email:'me@example.test',password:'top-secret',host:'localhost',port:995};
   await assert.rejects(handlers.mailAdd('fake'),/테스트/);
   const tested=await handlers.mailTest(config);const state=await handlers.mailAdd(tested.ticket);assert(!JSON.stringify(state).includes('top-secret'));assert(!JSON.stringify(state).includes('cipher-'));
@@ -62,7 +62,7 @@ test('downloaded IMAP mail reads without a network and logout keeps or deletes l
  try{
   mail.testAccount=async()=>['connected'];mail.syncAccount=async()=>{network++;return {folders:[{path:'INBOX',name:'Inbox'}],downloadedFolders:['INBOX'],messages:[{id:'imap:1',folder:'INBOX',text:'Saved offline body',read:false,star:false}]};};
   mail.readMessage=async()=>{throw Error('Unexpected network read');};mail.flagMessage=async()=>{throw Error('Unexpected network flag');};
-  require('../src/mail-handlers').registerMailHandlers({bind:(n,f)=>handlers[n]=f,needConnection:()=>({profile:{provider:'synology',url:'https://one.test',user:'me'}}),dataDirectory:()=>dir,safeStorage:{},seal:async()=>({ciphertext:'encrypted'}),unseal:async()=>({password:'secret'})});
+  require('../src/mail/mail-handlers').registerMailHandlers({bind:(n,f)=>handlers[n]=f,needConnection:()=>({profile:{provider:'synology',url:'https://one.test',user:'me'}}),dataDirectory:()=>dir,safeStorage:{},seal:async()=>({ciphertext:'encrypted'}),unseal:async()=>({password:'secret'})});
   const input={protocol:'imap',email:'me@example.test',host:'localhost',port:993,password:'secret'};
   const t=await handlers.mailTest(input),added=await handlers.mailAdd(t.ticket),id=added.selected;
   const synced=await handlers.mailSync(id,'*');assert.deepEqual(synced.accounts[0].downloadedFolders,['INBOX']);assert.equal(synced.messages[0].cachedBody,true);
@@ -77,7 +77,7 @@ test('downloaded IMAP mail reads without a network and logout keeps or deletes l
 
 test('standalone mail persists, receives and sends without a NAS session and keeps NAS accounts separate',async()=>{
  const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
- const {registerMailHandlers,mailContext}=require('../src/mail-handlers');
+ const {registerMailHandlers,mailContext}=require('../src/mail/mail-handlers');
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'sonac-mail-standalone-'));
  const originals={testAccount:mail.testAccount,syncAccount:mail.syncAccount,sendMessage:mail.sendMessage};
  const handlers={},secrets=new Map();let mode='mail',connection=null,sent;

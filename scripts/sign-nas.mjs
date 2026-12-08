@@ -1,8 +1,8 @@
 import { createPrivateKey, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { readFile, readdir, realpath, stat, writeFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import integrity from '../src/nas-integrity.js';
-import updateManifest from '../src/update-manifest.js';
+import integrity from '../src/nas/nas-integrity.js';
+import updateManifest from '../src/updates/update-manifest.js';
 
 const [directory, keyFile] = process.argv.slice(2);
 if (directory === '--generate-key' && keyFile) {

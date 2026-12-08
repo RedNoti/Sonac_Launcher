@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {normalizeSelection,savedFeatures,modeForFeatures}=require('../src/usage-features');
+const {normalizeSelection,savedFeatures,modeForFeatures}=require('../src/app/usage-features');
 test('all seven feature combinations retain the selected services and route to a compatible mode',()=>{
  for(const [features,mode]of [[['nas'],'nas'],[['server'],'server'],[['mail'],'mail'],[['nas','server'],'both'],[['nas','mail'],'nas'],[['server','mail'],'server'],[['nas','server','mail'],'both']]){
   assert.equal(modeForFeatures(features),mode);

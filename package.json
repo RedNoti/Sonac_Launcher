@@ -10,7 +10,7 @@
     "build": "npm run build:mac && npm run build:win",
     "build:mac": "node scripts/package.mjs mac arm64",
     "build:win": "node scripts/package.mjs win",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/storage.js && node --check src/sync.js && node --check src/ui/app.js && node --check src/mail-service.js && node --check src/mail-handlers.js && node --check src/ui/mail-ui.js && node --check src/mail-attachments.js && node --check src/windows-shell.js",
+    "check": "node --check src/main.js && node --check src/app/preload.js && node --check src/nas/storage.js && node --check src/sync/sync.js && node --check src/ui/app.js && node --check src/mail/mail-service.js && node --check src/mail/mail-handlers.js && node --check src/ui/mail/mail-ui.js && node --check src/mail/mail-attachments.js && node --check src/platform/windows-shell.js",
     "test": "node --test"
   },
   "dependencies": {

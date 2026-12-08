@@ -1958,7 +1958,7 @@ async function openEntry(file) {
       void api.closePreview(job.id).catch(() => {});
       return;
     }
-    const { renderPreview } = await import('./preview-ui.mjs');
+    const { renderPreview } = await import('./media/preview-ui.mjs');
     signal.throwIfAborted();
     notice('preview-status');
     await renderPreview(preview, file.name, $('preview-body'), $('preview-controls'),
@@ -2544,7 +2544,7 @@ async function loadVideoSubtitle(read, label) {
   notice('video-subtitle-status', '자막을 불러오는 중…');
   try {
     const bytes = await read();
-    const { subtitleVtt } = await import('./media-subtitles.mjs');
+    const { subtitleVtt } = await import('./media/media-subtitles.mjs');
     if (subtitleRequest !== request) return;
     const content = subtitleVtt(bytes);
     subtitleUrl = URL.createObjectURL(new Blob([content], { type: 'text/vtt' }));

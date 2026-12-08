@@ -18,7 +18,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = require('../package.json');
 const electronVersion = require('electron/package.json').version;
 const checksums = require('electron/checksums.json');
-const { compareVersions, manifestBytes, sha256, releaseChannels, releaseVersion } = require('../src/update-manifest');
+const { compareVersions, manifestBytes, sha256, releaseChannels, releaseVersion } = require('../src/updates/update-manifest');
 const [target, requestedArch] = process.argv.slice(2);
 const arch = requestedArch || (target === 'win' ? 'x64' : process.arch);
 const appName = manifest.productName;
@@ -143,7 +143,7 @@ async function applicationArchive(key, updateRepository) {
   const source = path.join(work, 'source');
   await fs.mkdir(path.join(source, 'node_modules'), { recursive: true });
   await fs.cp(path.join(root, 'src'), path.join(source, 'src'), { recursive: true });
-  await fs.rm(path.join(source, 'src', 'ui', 'app.ico'));
+  await fs.rm(path.join(source, 'src', 'ui', 'assets', 'app.ico'));
   for (const name of ['saxes', 'xmlchars', 'undici', '@firebase/app', '@firebase/auth',
     '@firebase/component', '@firebase/logger', '@firebase/util', 'idb', 'tslib',
     'music-metadata', '@borewit/text-codec', '@tokenizer/token', '@tokenizer/inflate', 'content-type',
@@ -247,7 +247,7 @@ async function packageMac(extracted, archive, output) {
   await stageTerminal(resources);
   await fs.rm(path.join(resources, 'default_app.asar'), { force: true });
   await fs.rm(path.join(resources, 'electron.icns'), { force: true });
-  command('/usr/bin/sips', ['-s', 'format', 'icns', path.join(root, 'src', 'ui', 'dock.png'),
+  command('/usr/bin/sips', ['-s', 'format', 'icns', path.join(root, 'src', 'ui', 'assets', 'dock.png'),
     '--out', path.join(resources, 'SonacLauncher.icns')]);
   await flipFuses(bundle, fuses);
   await signMacBundle(bundle, work, arch, signing, command);
@@ -269,7 +269,7 @@ async function packageWindows(extracted, archive, output) {
   await fs.rm(path.join(resources, 'default_app.asar'), { force: true });
   const executable = path.join(extracted, appName + '.exe');
   await fs.rename(path.join(extracted, 'electron.exe'), executable);
-  const icon = path.join(root, 'src', 'ui', 'app.ico');
+  const icon = path.join(root, 'src', 'ui', 'assets', 'app.ico');
   await writeExecutableIcon(executable, icon);
   await flipFuses(executable, fuses);
   await fs.copyFile(icon, path.join(extracted, 'SonacLauncher.ico'));

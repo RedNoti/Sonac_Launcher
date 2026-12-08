@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { endpoint, storage } = require('../src/storage');
+const { endpoint, storage } = require('../src/nas/storage');
 
 test('DSM accepts a bare host or host and port and keeps HTTPS restrictions', () => {
   assert.equal(endpoint(' sonaccloud.com ', 'synology'), 'https://sonaccloud.com');
