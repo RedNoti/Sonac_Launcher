@@ -4,9 +4,9 @@
 
 Synology NAS 파일 관리와 동기화, GitHub 프로젝트 관리, 서버 배포·모니터링을 한곳에서 사용하는 Windows·macOS 데스크톱 앱입니다. NAS의 영상·음악을 앱에서 재생하고 AI 채팅과 로컬 터미널도 사용할 수 있습니다.
 
-![파일 스테이션, 영상·음악 플레이어, GitHub, 터미널, AI와 동기화 영역이 보이는 NAS 홈](docs/launcher-home.png)
+![파일 스테이션, 영상·음악 플레이어, 메일, GitHub, 터미널, AI와 동기화 영역이 보이는 NAS 홈](docs/launcher-home.png)
 
-*현재 NAS 홈 화면 · 예제 데이터*
+*NAS 홈 화면 · a0.5.1.1 기준 · 예제 데이터*
 
 | 기능 | 사용 위치 |
 | --- | --- |
@@ -132,46 +132,3 @@ NAS에서는 동기화에 필요한 공유 폴더만 허용한 별도 계정을 
 | NAS 업로드 및 삭제 | NAS 로그인 후 DSM 계정 권한으로 쓰기 작업을 사용할 수 있습니다. 업로드·삭제·폴더 생성·런처 구성 게시 전에 서버와 경로를 표시하는 확인창이 열립니다. 현재 연결의 쓰기를 끄려면 **계정 및 연결**의 연필 아이콘을 누릅니다. |
 | 앱 화면과 터미널 | 화면은 샌드박스에서 실행하고 외부 네트워크 접근을 차단합니다. 로컬 명령을 입력하는 터미널은 런처 안에서 격리된 화면과 전용 인터페이스를 사용합니다. |
 | 업데이트 | 지정한 GitHub Releases에서 받은 목록의 서명과 설치 파일의 크기·SHA-256을 검증합니다. 정식 빌드의 Node 실행 모드와 디버그 옵션은 끕니다. |
-
-NAS 공개 키 지문을 쓰려면 관리자가 신뢰할 수 있는 경로로 준 서버 인증서에서 아래 값을 계산하고, 앞에 `sha256/`를 붙여 로그인 창의 **NAS 인증서 공개 키 확인**에 입력합니다. 인증서를 갱신하면서 공개 키가 바뀌면 새 지문을 따로 확인한 뒤 변경합니다.
-
-```sh
-openssl x509 -in nas-cert.pem -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A
-```
-
-NAS의 공유 폴더 접근 권한과 DSM 자체 보안은 NAS에서 관리합니다. 앱의 읽기 전용 설정은 런처가 쓰기 요청을 보내지 않게 합니다. NAS 계정에 실제 쓰기 권한이 필요 없다면 DSM에서도 읽기만 허용하세요. [Electron 보안 기준](https://www.electronjs.org/docs/latest/tutorial/security/)
-
-## 소스에서 빌드
-
-Node.js 20.19.5 이상과 `msitools`가 설치된 macOS에서 `npm ci`를 실행합니다. Windows 패키징에 쓰는 `wixl`과 `msibuild`는 `brew install msitools`로 설치할 수 있습니다. `npm run build`는 Apple Silicon DMG와 Windows x64 MSI를 만듭니다.
-
-```sh
-npm start
-npm run check
-npm test
-npm run build
-```
-
-설치 파일은 `dist/`에 생성됩니다. 새 정식 버전의 빌드가 완료되면 같은 운영체제와 아키텍처의 이전 설치 파일을 삭제합니다. 빌드는 Electron 공식 릴리스에서 런타임을 가져오고 SHA-256을 검증합니다. 이미 받은 공식 ZIP 파일을 사용해 한 플랫폼을 빌드하려면 `SONAC_ELECTRON_ZIP`에 해당 파일 경로를 지정하고 `npm run build:mac` 또는 `npm run build:win`을 실행합니다.
-
-### macOS 공개 배포 서명
-
-Developer ID Application 인증서와 개인 키를 macOS 키체인에 설치합니다. Apple 인증 정보는 `xcrun notarytool store-credentials`로 키체인 프로필에 저장합니다. 아래 환경 변수로 빌드하면 Hardened Runtime 서명, DMG 공증, 티켓 첨부와 검증을 순서대로 실행합니다. [Apple 공증 안내](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
-
-```sh
-SONAC_MAC_SIGN_IDENTITY='Developer ID Application: NAME (TEAMID)' \
-SONAC_MAC_NOTARY_PROFILE='sonac-notary' npm run build:mac
-```
-
-### 브라우저 미리보기
-
-브라우저에서 `src/ui/index.html`을 열면 예제 NAS가 선택된 로그인 화면을 볼 수 있습니다. 로그인 버튼을 눌러 예제 NAS 홈과 AI를 확인하거나 첫 화면에서 서버 업데이터를 열 수 있습니다.
-
-### Tauri 미리보기
-
-Tauri 시험판은 기존 홈 화면과 읽기 전용 예제 파일 탐색기를 시스템 WebView에서 실행합니다. 정식 설치본은 Electron이며 NAS 로그인, 파일 전송, 터미널, 업데이트를 제공합니다. [Tauri의 WebView 구성](https://v2.tauri.app/concept/process-model/)
-
-```sh
-node scripts/tauri-preview.mjs
-cargo run --release --locked --manifest-path tauri-preview/Cargo.toml
-```
