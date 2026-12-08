@@ -48,12 +48,13 @@ const macInstaller = [
 ].join('\n');
 
 const windowsInstaller = [
-  'param([int]$ParentPid, [string]$Installer, [int]$Restart, [string]$Work, [string]$Logs, [string]$Expected)',
+  'param([int]$ParentPid, [string]$Installer, [int]$Restart, [string]$Work, [string]$Logs, [string]$Expected, [string]$InstalledExecutable)',
   '$ErrorActionPreference = "Stop"',
   '$result = Join-Path $Logs "install-result.txt"',
   '$msiLog = Join-Path $Logs "msi.log"',
   '$status = "helper"',
   '$installed = Join-Path $env:LOCALAPPDATA "Programs\\SonacLauncher\\sonac launcher.exe"',
+  'if ($InstalledExecutable) { $installed = $InstalledExecutable }',
   '$ready = Join-Path $Work "helper-ready"',
   'try {',
   '  $parent = Get-Process -Id $ParentPid',
@@ -63,7 +64,10 @@ const windowsInstaller = [
   '  Set-Content -LiteralPath $ready -Value "ready" -Encoding Ascii',
   '  if (!$parent.WaitForExit(120000)) { throw "SONAC Launcher did not exit within 120 seconds." }',
   '  [Console]::WriteLine("Starting Windows Installer for $Expected.")',
-  "  $arguments = '/i \"{0}\" /passive /norestart /L*v \"{1}\"' -f $Installer, $msiLog",
+  '  $installed = [IO.Path]::GetFullPath($installed)',
+  '  $installDirectory = [IO.Path]::GetDirectoryName($installed)',
+  "  if ($installDirectory.EndsWith('\\')) { $installDirectory += '\\' }",
+  "  $arguments = '/i \"{0}\" /passive /norestart SONAC_UPDATE=1 INSTALLFOLDER=\"{2}\" /L*v \"{1}\"' -f $Installer, $msiLog, $installDirectory",
   '  for ($attempt = 0; $attempt -lt 4; $attempt++) {',
   '    if ($attempt -gt 0) { Start-Sleep -Seconds 5 }',
   '    $setup = Start-Process -FilePath (Join-Path $env:SystemRoot "System32\\msiexec.exe") -WorkingDirectory $Logs -ArgumentList $arguments -PassThru',
@@ -404,7 +408,7 @@ function createUpdater({ version, channel = 'R', publicKey, repository, publish,
         const logs = path.join(dataDirectory, 'update-logs');
         await fs.mkdir(logs, { recursive: true });
         await fs.rm(path.join(logs, 'msi.log'), { force: true });
-        await launchWindowsHelper(script, [parent, filename, relaunch, directory, logs, (record.channel ?? 'a') + record.version],
+        await launchWindowsHelper(script, [parent, filename, relaunch, directory, logs, (record.channel ?? 'a') + record.version, executable],
           logs, path.join(directory, 'helper-ready'));
       }
       ready = null;

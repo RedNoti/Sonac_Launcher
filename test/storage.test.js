@@ -198,3 +198,15 @@ test('DSM moves selected NAS items on the server without overwriting destination
   assert.deepEqual(await nas.moveStatus(copy), { finished: true, progress: 1 });
   assert.deepEqual(operations, ['start', 'status', 'start', 'status']);
 });
+
+test('DSM large attachments use the File Station Sharing API URL without inventing a download address', async t => {
+  t.mock.method(require('undici'),'fetch',async(url,{body})=>{
+    if(url.pathname==='/webapi/query.cgi')return Response.json({success:true,data:{...methods,'SYNO.FileStation.Sharing':{path:'entry.cgi',minVersion:1,maxVersion:3}}});
+    if(body.get('method')==='login')return Response.json({success:true,data:{sid:'fixture-sid'}});
+    if(body.get('method')==='list_share')return Response.json({success:true,data:{shares:[],total:0}});
+    assert.equal(body.get('api'),'SYNO.FileStation.Sharing');assert.equal(body.get('version'),'3');assert.equal(body.get('method'),'create');assert.equal(body.get('path'),'"/home/large.zip"');
+    return Response.json({success:true,data:{links:[{url:'https://nas.example.test/sharing/server-issued-token'}]}});
+  });
+  const nas=storage(profile);await nas.connect({password:'fixture'},'',false);
+  assert.equal(await nas.shareFile('/home/large.zip'),'https://nas.example.test/sharing/server-issued-token');
+});

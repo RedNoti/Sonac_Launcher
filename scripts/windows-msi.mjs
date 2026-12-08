@@ -22,6 +22,9 @@ export async function writeShortcutProperties(filename, appId) {
     's72\ts72\tl255\tl255',
     'MsiShortcutProperty\tMsiShortcutProperty',
     'LauncherAppId\tLauncherShortcut\tSystem.AppUserModel.ID\t' + appId,
+    'LauncherRelaunchIcon\tLauncherShortcut\tSystem.AppUserModel.RelaunchIconResource\t[LocalAppDataFolder]SonacLauncher\\Assets\\launcher.ico,0',
+    'LauncherRelaunchCommand\tLauncherShortcut\tSystem.AppUserModel.RelaunchCommand\t"[INSTALLFOLDER]sonac launcher.exe"',
+    'LauncherRelaunchName\tLauncherShortcut\tSystem.AppUserModel.RelaunchDisplayNameResource\tsonac launcher',
     ''
   ].join('\r\n'));
 }
@@ -34,6 +37,9 @@ export async function writeUninstallAction(filename) {
     's72\ti2\tS72\tS255\tI4',
     'CustomAction\tAction',
     ['AskToRemoveLocalData', 34 | 64, 'LocalAppDataFolder', command, ''].join('\t'),
+    ['RestoreInstallLocation', 51, 'INSTALLFOLDER', '[SONAC_INSTALL_LOCATION]', ''].join('\t'),
+    ...['Create','Maintain','Remove'].map(mode => [mode+'DesktopShortcut',34|64,'INSTALLFOLDER',
+      '"[SystemFolder]WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "[INSTALLFOLDER]resources\\windows-shortcut.ps1" -Executable "[INSTALLFOLDER]sonac launcher.exe" -Mode '+mode,''].join('\t')),
     ''
   ].join('\r\n'));
 }
@@ -85,15 +91,23 @@ export async function writeMsiSource(source, output, { name, version }) {
   await writeFile(output, `<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="${guid('version:' + version)}" UpgradeCode="${guid('product')}"
-    Name="${xml(name)}" Language="1033" Version="${xml(version)}" Manufacturer="Sonac Studio">
+    Name="${xml(name)}" Language="1042" Version="${xml(version)}" Manufacturer="Sonac Studio">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"/>
+    <Property Id="DefaultUIFont" Value="SonacNormal"/>
+    <Property Id="SONAC_DESKTOP_SHORTCUT" Value="1"/>
     <Upgrade Id="${guid('product')}">
       <UpgradeVersion Maximum="${version}" IncludeMaximum="no" Property="SONAC_OLD_VERSION"/>
       <UpgradeVersion Minimum="${version}" IncludeMinimum="no" OnlyDetect="yes" Property="SONAC_NEW_VERSION"/>
     </Upgrade>
     <Condition Message="A newer sonac launcher is already installed.">Installed OR NOT SONAC_NEW_VERSION</Condition>
+    <Property Id="SONAC_INSTALL_LOCATION">
+      <RegistrySearch Id="SavedInstallLocation" Root="HKCU" Key="Software\\Sonac\\Launcher" Name="InstallLocation" Type="raw" Win64="yes"/>
+    </Property>
     <Property Id="SonacUninstallScript" Value="${cleanup}"/>
     <InstallExecuteSequence>
+      <Custom Action="RestoreInstallLocation" Sequence="750">SONAC_INSTALL_LOCATION AND NOT INSTALLFOLDER</Custom>
+      <Custom Action="MaintainDesktopShortcut" After="InstallFinalize">NOT REMOVE</Custom>
+      <Custom Action="RemoveDesktopShortcut" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
       <Custom Action="AskToRemoveLocalData" After="InstallFinalize">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND UILevel &gt; 2</Custom>
       <RemoveExistingProducts After="InstallInitialize"/>
     </InstallExecuteSequence>
@@ -112,6 +126,7 @@ export async function writeMsiSource(source, output, { name, version }) {
             WorkingDirectory="INSTALLFOLDER" Icon="LauncherIcon"/>
           <RegistryValue Root="HKCU" Key="Software\\Sonac\\Launcher" Name="Installed"
             Value="1" Type="integer" KeyPath="yes"/>
+          <RegistryValue Root="HKCU" Key="Software\\Sonac\\Launcher" Name="InstallLocation" Value="[INSTALLFOLDER]" Type="string"/>
         </Component>
       </Directory>
     </Directory>

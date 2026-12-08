@@ -1,0 +1,21 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+const {execFileSync}=require('node:child_process');
+test('DMG custom file icon is readable by macOS and survives the distribution ZIP', {skip:process.platform!=='darwin'},async t=>{
+ const {iconResourceFork}=await import('../scripts/mac-dmg.mjs');
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'sonac-dmg-icon-test-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const icon=path.join(dir,'app.icns'),file=path.join(dir,'fixture.dmg'),zip=path.join(dir,'fixture.zip'),restored=path.join(dir,'restored');
+ execFileSync('/usr/bin/sips',['-s','format','icns',require.resolve('../src/ui/dock.png'),'--out',icon],{stdio:'ignore'});
+ const fork=iconResourceFork(await fs.readFile(icon));
+ await fs.writeFile(file,'unchanged disk image bytes');await fs.writeFile(file+'/..namedfork/rsrc',fork);
+ execFileSync('/usr/bin/SetFile',['-a','C',file]);
+ assert.equal(await fs.readFile(file,'utf8'),'unchanged disk image bytes');
+ const resource=execFileSync('/usr/bin/DeRez',['-only','icns',file],{encoding:'utf8'});
+ assert.match(resource,/-16455/u);assert(resource.includes('6963 6E73'));
+ execFileSync('/usr/bin/ditto',['-c','-k','--rsrc','--sequesterRsrc',file,zip]);
+ execFileSync('/usr/bin/ditto',['-x','-k','--rsrc',zip,restored]);
+ assert.deepEqual(await fs.readFile(path.join(restored,'fixture.dmg')+'/..namedfork/rsrc'),fork);
+ assert.match(execFileSync('/usr/bin/GetFileInfo',['-a',path.join(restored,'fixture.dmg')],{encoding:'utf8'}),/C/u);
+});

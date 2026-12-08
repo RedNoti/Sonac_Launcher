@@ -1,7 +1,8 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, Tray, WebContentsView, dialog, ipcMain, nativeImage, net, powerMonitor, protocol, safeStorage, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, WebContentsView, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell } = require('electron');
 const { execFileSync } = require('node:child_process');
+const { createKeychainRecovery } = require('./keychain-recovery');
 const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -10,17 +11,20 @@ const tls = require('node:tls');
 const { setTimeout: delay } = require('node:timers/promises');
 const { storage, endpoint, remotePath, childPath, openAsBlob, networkFailure } = require('./storage');
 const { certificatePin } = require('./transport');
-const { profileBinding, wrapped, seal, unseal } = require('./credentials');
+const { profileBinding, wrapped, seal: sealValue, unseal: unsealValue } = require('./credentials');
 const { LAYOUT_FILE, cleanLayout, pullFiles, scanMissing, downloadFile, downloadSelection, guardedFolder } = require('./sync');
 const { origin, createPreview, clearPreview, compatibleVideo, serve } = require('./preview');
 const { createUpdater, windowsInstallNotice } = require('./updater');
 const { signInWithEmail, refreshLauncherSession } = require('./launcher-auth');
 const exaone = require('./exaone');
 const { extractAttachment, withAttachments, fileLimit, textLimit, attachmentLimit } = require('./ai-attachments');
-const { scanMediaFolders, musicTags, coverFile, readArtwork } = require('./music-library');
+const { scanMediaFolders, musicTags, musicStreamTags, coverFile, readArtwork } = require('./music-library');
 const reports = require('./server-reports');
 const deployment = require('./server-deployment');
 const { confirmOperation, skipExtractionConfirmation } = require('./file-confirmations');
+const { normalizeSelection, savedFeatures, modeForFeatures } = require('./usage-features');
+const terminalBackup = require('./terminal-command-backup');
+const { uploadPlan } = require('./upload-plan');
 const { manifestName } = require('./nas-integrity');
 const github = require('./github');
 const { fileName, syncExternal } = require('./areas');
@@ -31,7 +35,8 @@ protocol.registerSchemesAsPrivileged([{
   scheme: 'sonac', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true }
 }]);
 app.setName(productName);
-app.setAppUserModelId('kr.sonac.launcher');
+const windowsShell=require('./windows-shell');
+app.setAppUserModelId(windowsShell.APP_ID);
 if (tls.getCACertificates && tls.setDefaultCACertificates) {
   tls.setDefaultCACertificates([...tls.getCACertificates('default'), ...tls.getCACertificates('system')]);
 }
@@ -40,16 +45,20 @@ const page = origin + '/index.html';
 const terminalPage = 'sonac://terminal/terminal.html';
 const promptPage = 'sonac://prompt/prompt.html';
 const iconPath = path.join(__dirname, 'ui', 'app.png');
+let windowsIconPath;
+let windowsIcon;
+let windowsIconTimer;
 const defaultExaoneRelay = 'https://sonacai.o-r.kr';
 const defaultLayout = { version: 1, links: {}, shortcuts: [] };
-const usageModes = new Set(['nas', 'server', 'both']);
+const usageModes = new Set(['nas', 'server', 'both', 'mail']);
 const sessionErrors = new Set([106, 107, 119]);
 const updateBlockingHandlers = new Set(['login', 'logout', 'settings', 'upload', 'download', 'delete',
   'githubConnect', 'githubDisconnect', 'githubTrack', 'areaGroupSave', 'areaGroupRemove', 'areaGroupMove', 'folderFavorite',
   'areaSave', 'areaRemove', 'areaRun', 'syncAll', 'remoteWrites', 'switchNas', 'mkdir', 'renameFile', 'extractArchive', 'moveNas',
   'serverFileAdd', 'serverFileRemove', 'serverDeploy', 'serverRun', 'serverStop', 'serverGitHubConnect', 'serverGitHubDisconnect',
   'serverMonitorSettings', 'serverMonitorTarget', 'serverMonitorCheck', 'mediaFolder', 'setPreference',
-  'terminalCommandSave', 'terminalCommandRemove', 'aiManageChat']);
+  'terminalCommandSave', 'terminalCommandRemove', 'terminalCommandImport', 'terminalCommandExport', 'aiManageChat',
+  'mailTest','mailAdd','mailSync','mailRead','mailAction','mailSend','mailRemove','mailLogout','mailAttachPick','mailAttachNas']);
 const pendingOperations = new Set();
 const areaJobs = new Map();
 const folderSyncJobs = new Map();
@@ -92,6 +101,7 @@ let serverEnding;
 let serverRestoring = false;
 let serverAuthError = '';
 let pendingUsageMode;
+let pendingUsageFeatures;
 let aiChatJob;
 let aiTitleJob;
 let aiHistoryWrite;
@@ -223,6 +233,7 @@ function status() {
     packaged: app.isPackaged,
     versionLabel: (app.isPackaged ? updateChannel ?? 'R' : '') + releaseVersion,
     usageMode: usageModes.has(db?.usageMode) ? db.usageMode : null,
+    usageFeatures: savedFeatures(db),
     profile: current?.profile || db?.profile,
     connected: !!current,
     connecting: connecting || restoringLogin,
@@ -251,6 +262,7 @@ function status() {
     loginError,
     device,
     launchAtLogin: !!db?.launchAtLogin,
+    lightMode: db?.lightMode === true,
     trayVisible: !!tray,
     skipFileConfirmations: db?.skipFileConfirmations === true,
     extractInPlace: db?.extractInPlace === true,
@@ -287,22 +299,46 @@ function secureWindow(view) {
   }
 }
 
+function refreshWindowsIcon() {
+  if(process.platform!=='win32'||!window||window.isDestroyed())return;
+  if(windowsIcon&&!windowsIcon.isEmpty())window.setIcon(windowsIcon);
+  if(windowsIconPath)window.setAppDetails(windowsShell.details(process.execPath,windowsIconPath,productName));
+}
+async function prepareWindowsIcon() {
+  if(process.platform!=='win32'||!app.isPackaged)return;
+  const source=path.join(path.dirname(process.execPath),'SonacLauncher.ico');
+  const directory=path.join(process.env.LOCALAPPDATA||app.getPath('appData'),'SonacLauncher','Assets');
+  try{windowsIconPath=await windowsShell.stableIcon(source,directory);}catch{windowsIconPath=source;}
+  windowsIcon=nativeImage.createFromPath(windowsIconPath);
+  const roaming=app.getPath('appData');
+  await windowsShell.repairShortcuts({shell,executable:process.execPath,icon:windowsIconPath,directories:[
+    app.getPath('desktop'),path.join(roaming,'Microsoft','Windows','Start Menu','Programs'),
+    path.join(roaming,'Microsoft','Internet Explorer','Quick Launch','User Pinned','TaskBar')
+  ]}).catch(()=>{});
+}
+function scheduleWindowsIconRefresh() {
+  clearTimeout(windowsIconTimer);windowsIconTimer=setTimeout(()=>{void prepareWindowsIcon().then(refreshWindowsIcon).catch(()=>{});},200);
+}
 function showWindow() {
   if (window && !window.isDestroyed()) {
     if (window.isMinimized()) window.restore();
+    refreshWindowsIcon();
     window.show();
     window.focus();
     return;
   }
   window = new BrowserWindow({
     width: 1280, height: 800, minWidth: 460, minHeight: 550, show: false,
-    backgroundColor: '#101115', title: productName, icon: iconPath, autoHideMenuBar: true,
+    backgroundColor: db?.lightMode ? '#eef1f5' : '#101115', title: productName, icon: windowsIcon&&!windowsIcon.isEmpty()?windowsIcon:iconPath, autoHideMenuBar: true,
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true,
+      additionalArguments: ['--sonac-light-mode=' + (db?.lightMode === true)],
       partition: 'launcher', devTools: !app.isPackaged
     }
   });
+  refreshWindowsIcon();
+  if(process.platform==='win32'){window.on('focus',()=>{refreshWindowsIcon();scheduleWindowsIconRefresh();});window.on('show',refreshWindowsIcon);window.on('move',scheduleWindowsIconRefresh);}
   secureWindow(window);
   window.once('ready-to-show', () => window?.show());
   window.on('resize', layoutPages);
@@ -379,7 +415,7 @@ async function setPreference(name, enabled) {
   if (typeof enabled !== 'boolean') throw new Error('설정 값을 확인하세요.');
   const automatic = name === 'automaticSync';
   const settings = automatic ? workspace(needConnection()) : db;
-  const keys = { trayVisible: 'hideMenuBarIcon', launchAtLogin: 'launchAtLogin',
+  const keys = { trayVisible: 'hideMenuBarIcon', launchAtLogin: 'launchAtLogin', lightMode: 'lightMode',
     skipFileConfirmations: 'skipFileConfirmations', extractInPlace: 'extractInPlace',
     skipExtractConfirmation: 'extractPromptPreference' };
   if (!automatic && (typeof name !== 'string' || !Object.hasOwn(keys, name))) throw new Error('설정을 찾을 수 없습니다.');
@@ -399,6 +435,14 @@ async function setPreference(name, enabled) {
     throw error;
   }
   installTray();
+  if(name==='lightMode') {
+    nativeTheme.themeSource=enabled?'light':'dark';
+    if(window&&!window.isDestroyed())window.setBackgroundColor(enabled?'#eef1f5':'#101115');
+    if(terminalView&&!terminalView.webContents.isDestroyed()) {
+      terminalView.setBackgroundColor(enabled?'#eef1f5':'#0e0f12');
+      terminalView.webContents.send('launcher:appearance',enabled);
+    }
+  }
   if (automatic) scheduleSync(enabled);
   publish();
   return status();
@@ -535,6 +579,12 @@ async function restore() {
 function needConnection() {
   if (!current) throw new Error('저장소에 다시 로그인하세요.');
   return current;
+}
+
+function needMailContext() {
+  const features = savedFeatures(db);
+  if (!features.includes('mail')) throw new Error('사용할 기능에서 메일을 선택하세요.');
+  return require('./mail-handlers').mailContext(current || features.includes('nas') ? db.usageMode : 'mail', current);
 }
 
 async function aiConnection() {
@@ -1055,6 +1105,7 @@ function showPrompt(details) {
   const view = new WebContentsView({
     webPreferences: {
       partition: 'prompt', preload: path.join(__dirname, 'prompt-preload.js'),
+      additionalArguments: ['--sonac-light-mode=' + (db?.lightMode === true)],
       sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: !app.isPackaged
     }
   });
@@ -1076,6 +1127,23 @@ function showPrompt(details) {
     }).catch(close);
   });
 }
+
+const keychainRecovery = createKeychainRecovery({
+  platform: process.platform,
+  ask: async details => { showWindow(); return showPrompt(details); }
+});
+const credentialOptions = {
+  recover: keychainRecovery,
+  onFailure: async () => {
+    if (process.platform !== 'darwin') return;
+    showWindow();
+    await showPrompt({ title: '키체인 접근 확인',
+      message: '로그인 정보를 사용할 수 없습니다.',
+      detail: '시스템 키체인 인증을 취소했거나 접근이 아직 허용되지 않았습니다. 키체인 접근 권한을 확인하고 앱을 다시 실행해 주세요. 저장된 로그인 정보는 유지됩니다.', action: '확인' });
+  }
+};
+function seal(storage, binding, value) { return sealValue(storage, binding, value, credentialOptions); }
+function unseal(storage, record, binding) { return unsealValue(storage, record, binding, credentialOptions); }
 
 async function showError(title, message) {
   if (activePrompt) closePrompt();
@@ -1590,29 +1658,37 @@ function registerHandlers() {
     trashDataOnQuit = response === 2;
     app.quit();
   });
-  bind('setUsageMode', async (mode, preparing = false) => {
-    if (preparing === true && mode === null) {
+  bind('setUsageMode', async (selection, preparing = false) => {
+    if (preparing === true && selection === null) {
       pendingUsageMode = undefined;
+      pendingUsageFeatures = undefined;
       return status();
     }
-    if (!usageModes.has(mode)) throw new Error('사용할 기능을 선택하세요.');
-    const finishingSetup = preparing !== true && pendingUsageMode === mode;
+    const features = normalizeSelection(selection);
+    const mode = modeForFeatures(features);
+    const finishingSetup = preparing !== true && pendingUsageMode === mode &&
+      JSON.stringify(pendingUsageFeatures) === JSON.stringify(features);
     if ((!finishingSetup && (current || serverSession)) || connecting || restoringLogin || serverAuthAttempt || applyingUpdate) {
       throw new Error('연결 작업이 끝난 뒤 사용 모드를 변경하세요.');
     }
     if (preparing === true) {
       pendingUsageMode = mode;
+      pendingUsageFeatures = features;
       return status();
     }
     const previous = db.usageMode;
+    const previousFeatures = db.usageFeatures;
     db.usageMode = mode;
+    db.usageFeatures = features;
     try {
       await persist();
     } catch (error) {
       db.usageMode = previous;
+      db.usageFeatures = previousFeatures;
       throw error;
     }
     pendingUsageMode = undefined;
+    pendingUsageFeatures = undefined;
     publish();
     return status();
   });
@@ -2007,7 +2083,7 @@ function registerHandlers() {
     const next = settings.targets;
     return persistMonitoringChange(session, () => { if (settings.targets === next) settings.targets = previous; });
   });
-  bind('promptDetails', () => activePrompt.details, 'prompt');
+  bind('promptDetails', () => ({...activePrompt.details,lightMode:db?.lightMode===true}), 'prompt');
   bind('promptAnswer', accepted => {
     const prompt = activePrompt;
     setImmediate(() => {
@@ -2028,6 +2104,8 @@ function registerHandlers() {
       }
     });
   }, 'prompt');
+  const mailAttachments=require('./mail-attachments').createMailAttachments({needConnection:needMailContext,operate,dialog,window:()=>window,selectedEntries,requireRemoteWrites,openAsBlob});
+  require('./mail-handlers').registerMailHandlers({bind,needConnection:needMailContext,dataDirectory:()=>app.getPath('userData'),safeStorage,seal,unseal,attachments:mailAttachments});
   bind('state', status);
   bind('setPreference', setPreference);
   bind('checkUpdate', async () => {
@@ -2431,53 +2509,69 @@ function registerHandlers() {
       layoutJob = null;
     }
   });
-  bind('upload', async (folder, dropped, retryId) => {
+  bind('upload', async (folder, dropped, retryId, pickFolder = false) => {
+    if (typeof pickFolder !== 'boolean') throw new Error('업로드 선택을 확인하세요.');
     const connection = needConnection();
     requireRemoteWrites(connection);
     const location = remotePath(folder);
     if (location === '/' && connection.profile.provider === 'synology') throw new Error('업로드할 공유 폴더를 선택하세요.');
     let result;
+    let retryEntries;
     if (retryId !== undefined) {
       const retry = connection.uploadRetry;
       if (!retry || retry.id !== retryId || retry.folder !== location) throw new Error('다시 시도할 업로드를 찾을 수 없습니다. 파일을 다시 선택하세요.');
-      result = { filePaths: retry.files };
+      retryEntries = retry.entries;
+      result = { filePaths: retry.entries.map(item => item.filename) };
     } else {
       result = dropped === undefined
-        ? await dialog.showOpenDialog(window, { title: '업로드할 파일 선택', properties: ['openFile', 'multiSelections'] })
+        ? await dialog.showOpenDialog(window, { title: pickFolder ? '업로드할 폴더 선택' : '업로드할 파일 선택', properties: [pickFolder ? 'openDirectory' : 'openFile', 'multiSelections'] })
         : { filePaths: droppedLocalPaths(dropped, 1000) };
     }
     if (result.canceled) return null;
     if (!await confirmChange(connection, {
-      fileOperation: true, title: 'NAS 파일 업로드', message: result.filePaths.length + '개 파일을 NAS에 업로드할까요?',
+      fileOperation: true, title: 'NAS 파일 업로드', message: result.filePaths.length + '개 항목을 NAS에 업로드할까요?',
       detail: connection.profile.url + '\n' + location + '\n\n' + result.filePaths.slice(0, 5).map(file => path.basename(file)).join('\n'),
       action: '업로드'
     })) return null;
     const errors = [];
-    const failedPaths = [];
-    const items = await Promise.all(result.filePaths.map(async filename => ({
-      name: path.basename(filename),
-      size: await fs.lstat(filename).then(info => info.isFile() ? info.size : null).catch(() => null)
-    })));
-    const progress = transferReporter(connection, 'upload', items);
+    const failedEntries = [];
+    const items = retryEntries || await uploadPlan(result.filePaths, { signal: connection.abort.signal, validateName: writableName });
+    const progress = transferReporter(connection, 'upload', items.map(({ name, size }) => ({ name, size })));
+    const destinations = new Map();
     let uploaded = 0;
+    let folders = 0;
     let skipped = 0;
     let conflictAction;
-    for (const [index, filename] of result.filePaths.entries()) {
+    for (const [index, entry] of items.entries()) {
       connection.abort.signal.throwIfAborted();
-      const name = path.basename(filename);
-      progress(name, 0, items[index].size, index);
+      const { filename } = entry;
+      const name = entry.parts.at(-1);
+      const parentKey = entry.parts.slice(0, -1).join('/');
+      const destination = entry.destination || destinations.get(parentKey) || entry.parts.slice(0, -1).reduce((parent, part) => childPath(parent, part), location);
+      entry.destination = destination;
+      progress(entry.name, 0, items[index].size, index);
       try {
         requireRemoteWrites(connection);
         writableName(name);
-        if (!(await fs.lstat(filename)).isFile()) throw new Error('일반 파일만 업로드할 수 있습니다.');
-        const siblings = await operate(connection, (store, signal) => store.list(location, signal));
+        if (entry.error) throw new Error(entry.error);
+        const info = await fs.lstat(filename);
+        if (info.isSymbolicLink() || (entry.directory ? !info.isDirectory() : !info.isFile())) throw new Error('업로드할 항목이 변경됐습니다.');
+        const siblings = await operate(connection, (store, signal) => store.list(destination, signal));
         const key = value => value.normalize('NFC').toLowerCase();
         const existing = siblings.find(item => key(item.name) === key(name));
+        if (entry.directory) {
+          if (existing && !existing.directory) throw new Error('같은 이름의 파일이 있어 폴더를 만들 수 없습니다.');
+          if (!existing) await operate(connection, (store, signal) => store.mkdir(destination, name, signal));
+          destinations.set(entry.parts.join('/'), childPath(destination, existing?.name || name));
+          folders++;
+          progress(entry.name, 0, 0, index, 'done');
+          continue;
+        }
         let targetName = name;
         let overwrite = false;
         if (existing) {
           const choice = conflictAction ? { value: conflictAction } : await showPrompt({
-            title: '같은 이름의 파일이 있습니다', message: name, rememberChoice: true, detail: location + '\n업로드 방법을 선택하세요.',
+            title: '같은 이름의 파일이 있습니다', message: name, rememberChoice: true, detail: destination + '\n업로드 방법을 선택하세요.',
             choices: [
               { value: 'keepBoth', label: '이름을 바꿔 둘 다 저장', style: 'primary' },
               { value: 'overwrite', label: '덮어쓰기', style: 'danger' },
@@ -2488,7 +2582,7 @@ function registerHandlers() {
           if (choice?.applyToRemaining) conflictAction = choice.value;
           if (!choice || choice.value === 'skip') {
             skipped++;
-            progress(name, 0, items[index].size, index, 'skipped');
+            progress(entry.name, 0, items[index].size, index, 'skipped');
             continue;
           }
           if (choice.value === 'overwrite') {
@@ -2505,19 +2599,19 @@ function registerHandlers() {
           }
         }
         const blob = await openAsBlob(filename);
-        await operate(connection, (store, signal) => store.upload(location, targetName, blob, { overwrite, signal, progress: (name, bytes, total) => progress(name, bytes, total, index) }));
+        await operate(connection, (store, signal) => store.upload(destination, targetName, blob, { overwrite, signal, progress: (_name, bytes, total) => progress(entry.name, bytes, total, index) }));
         uploaded++;
-        progress(targetName, blob.size, blob.size, index, 'done');
+        progress([...entry.parts.slice(0, -1), targetName].join('/'), blob.size, blob.size, index, 'done');
       } catch (error) {
         const message = displayError(error);
-        errors.push(name + ' · ' + message);
-        failedPaths.push(filename);
-        progress(name, 0, items[index].size, index, 'error', message);
+        errors.push(entry.name + ' · ' + message);
+        failedEntries.push(entry);
+        progress(entry.name, 0, items[index].size, index, 'error', message);
       }
     }
-    const nextRetry = failedPaths.length ? { id: randomUUID(), folder: location, files: failedPaths } : undefined;
+    const nextRetry = failedEntries.length ? { id: randomUUID(), folder: location, entries: failedEntries } : undefined;
     connection.uploadRetry = nextRetry;
-    return { uploaded, skipped, errors, retryId: nextRetry?.id };
+    return { uploaded, folders, skipped, errors, retryId: nextRetry?.id };
   });
   bind('moveNas', async (folder, paths, destination, copy = false) => {
     if (typeof copy !== 'boolean') throw new Error('파일 작업을 확인하세요.');
@@ -2751,6 +2845,24 @@ function registerHandlers() {
       if (scans.get(kind) === controller) scans.delete(kind);
     }
   });
+  bind('musicMetadata', async (folder, selected, coverPath) => {
+    const connection = needConnection();
+    const { entries: [entry] } = await selectedEntries(connection, 'remote', folder, [selected]);
+    if (!/\.(mp3|wav|flac|m4a|aac|ogg|oga|opus)$/iu.test(entry.name) || entry.directory) throw new Error('음악 파일을 선택하세요.');
+    const controller = new AbortController();
+    const signal = AbortSignal.any([connection.abort.signal, controller.signal, AbortSignal.timeout(6000)]);
+    try {
+      const response = await operate(connection, (store, activeSignal) => store.download(entry.path, AbortSignal.any([activeSignal,signal])));
+      const tags = await musicStreamTags(response, signal);
+      if (!tags.cover && typeof coverPath === 'string') {
+        try {
+          const { entries: [cover] } = await selectedEntries(connection, 'remote', folder, [coverPath]);
+          if (coverFile(cover)) tags.cover = await readArtwork(await operate(connection, (store, activeSignal) => store.download(cover.path, AbortSignal.any([activeSignal,signal]))));
+        } catch { signal.throwIfAborted(); }
+      }
+      return tags;
+    } finally { controller.abort(); }
+  });
   bind('mediaPlay', async (id, kind, folder, item, audioSlot, coverPath) => {
     if (typeof id !== 'string' || !/^[\da-f-]{36}$/iu.test(id) || !['audio', 'video'].includes(kind)) {
       throw new Error('재생할 파일을 선택하세요.');
@@ -2856,11 +2968,12 @@ function registerHandlers() {
     }
     const view = terminalView = new WebContentsView({
       webPreferences: { partition: 'terminal', preload: path.join(__dirname, 'terminal-preload.js'),
+        additionalArguments: ['--sonac-light-mode=' + (db?.lightMode === true)],
         sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: !app.isPackaged }
     });
     secureWindow(view);
     view.webContents.once('render-process-gone', () => { if (terminalView === view) closeTerminal(); });
-    view.setBackgroundColor('#0e0f12');
+    view.setBackgroundColor(db?.lightMode?'#eef1f5':'#0e0f12');
     window.contentView.addChildView(view);
     layoutPages();
     publish();
@@ -2882,15 +2995,9 @@ function registerHandlers() {
     });
   }, 'terminal');
   bind('terminalCommands', () => db.terminalCommands ?? [], 'terminal');
+  bind('terminalAppearance', () => db?.lightMode === true, 'terminal');
   bind('terminalCommandSave', ({ id, name, category, command }) => {
-    name = typeof name === 'string' ? name.trim() : '';
-    category = typeof category === 'string' ? category.trim().normalize('NFC') : '';
-    if (!name || name.length > 60 || category.length > 40 || /\p{Cc}/u.test(name + category)) {
-      throw new Error('이름은 60자, 분류는 40자 이내로 입력하세요.');
-    }
-    if (typeof command !== 'string' || !command.trim() || command.length > 4096 || /[\p{Cc}\u2028\u2029]/u.test(command)) {
-      throw new Error('명령어를 4,096자 이내의 한 줄로 입력하세요.');
-    }
+    ({ name, category, command } = terminalBackup.validateCommand({ name, category, command }));
     const commands = db.terminalCommands ?? [];
     const index = commands.findIndex(item => item.id === id);
     if (id && index < 0) throw new Error('저장한 명령어를 찾을 수 없습니다.');
@@ -2904,6 +3011,46 @@ function registerHandlers() {
   bind('terminalCommandRemove', id => {
     const commands = db.terminalCommands ?? [];
     return saveTerminalCommands(commands.filter(item => item.id !== id));
+  }, 'terminal');
+  bind('terminalCommandExport', async () => {
+    needTerminalSession();
+    if (applyingUpdate) throw new Error('업데이트가 끝난 뒤 백업을 저장하세요.');
+    const result = await dialog.showSaveDialog(window, {
+      title: '터미널 명령어 백업 저장',
+      defaultPath: path.join(app.getPath('documents'), 'sonac-terminal-commands-' + new Date().toISOString().slice(0,10) + '.json'),
+      filters: [{ name: '소낙 런처 명령어 백업', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePath) return null;
+    const commands = db.terminalCommands ?? [];
+    await writeJson(result.filePath, terminalBackup.serialize(commands));
+    return { filename: path.basename(result.filePath), count: commands.length };
+  }, 'terminal');
+  bind('terminalCommandImport', async () => {
+    needTerminalSession();
+    if (applyingUpdate) throw new Error('업데이트가 끝난 뒤 백업을 불러오세요.');
+    const result = await dialog.showOpenDialog(window, {
+      title: '터미널 명령어 백업 불러오기', properties: ['openFile'],
+      filters: [{ name: '소낙 런처 명령어 백업', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePaths.length) return null;
+    const file = await fs.open(result.filePaths[0], 'r');
+    let imported;
+    try {
+      const info = await file.stat();
+      if (!info.isFile() || info.size > terminalBackup.MAX_BYTES) throw new Error('4MB 이하의 명령어 백업 파일을 선택하세요.');
+      const bytes = Buffer.alloc(terminalBackup.MAX_BYTES + 1);
+      let length = 0;
+      while (length < bytes.length) {
+        const result = await file.read(bytes, length, bytes.length - length, length);
+        if (!result.bytesRead) break;
+        length += result.bytesRead;
+      }
+      imported = terminalBackup.parse(bytes.subarray(0, length));
+    } finally { await file.close(); }
+    needTerminalSession();
+    const merged = terminalBackup.merge(db.terminalCommands ?? [], imported);
+    if (merged.added) await saveTerminalCommands(merged.commands);
+    return merged;
   }, 'terminal');
   bind('terminalStart', (id, cols, rows) => {
     needTerminalSession();
@@ -3005,6 +3152,7 @@ if (!app.requestSingleInstanceLock()) {
     secureSession('prompt', 'prompt');
     registerHandlers();
     db = await readDB();
+    nativeTheme.themeSource=db.lightMode===true?'light':'dark';
     await migrateNasSettings();
     if (process.platform === 'darwin') {
       const menu = Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, {
@@ -3019,6 +3167,8 @@ if (!app.requestSingleInstanceLock()) {
     }
     if (db.usageMode === 'server') void restoreServerSession().catch(() => {});
     else void restore().catch(() => {});
+    await prepareWindowsIcon();
+    if(process.platform==='win32'){screen.on('display-metrics-changed',scheduleWindowsIconRefresh);powerMonitor.on('resume',scheduleWindowsIconRefresh);}
     installTray();
     showWindow();
     if (process.platform === 'win32' && app.isPackaged) {

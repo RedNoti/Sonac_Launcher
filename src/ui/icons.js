@@ -37,10 +37,22 @@ const outlines = {
   image: 'M8 10h32v28H8ZM9 32l10-9 8 7 5-5 7 6M30 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   audio: 'M20 34V13l17-4v20M20 34c0 4-10 7-10 2 0-4 10-7 10-2Zm17-5c0 4-10 7-10 2 0-4 10-7 10-2Z',
   video: 'M7 11h34v26H7ZM20 17v14l12-7Z',
+  archive: 'M7 10h34v8H7Zm3 8v22h28V18M19 25h10',
+  mail: 'M7 11h34v26H7ZM8 15l16 11 16-11',
   file: 'M13 7h14l9 9v25H13ZM27 7v10h9m-17 9h11m-11 6h11'
 };
 
 const referenceOutlines = {
+  sun: { path:'M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',circles:[[12,12,4]] },
+  moon: { path:'M20.5 14.2A8.7 8.7 0 0 1 9.8 3.5 8.8 8.8 0 1 0 20.5 14.2z' },
+  back: { path: 'M16 5v14L5 12z' },
+  expand: { path: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7' },
+  collapse: { path: 'M20 4l-7 7m0-6v6h6M4 20l7-7m-6 0h6v6' },
+  close: { path: 'M7 7l10 10M17 7L7 17' },
+  mail: { path: 'M4.5 8l7.5 5.5L19.5 8', rects: [[3.5,5.5,17,13,2.6]] },
+  shuffle: { path: 'M16 4h4v4M20 4L4 20M16 20h4v-4M20 20l-5-5M4 4l5 5' },
+  repeat: { path: 'M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4' },
+  like: { path: 'M7 11v9H4v-9zM7 11l4-7c1.6 0 2.6 1.1 2.2 2.7L12.8 9H19a2 2 0 0 1 2 2.4l-1.3 6.5A2 2 0 0 1 17.7 20H7' },
   fsNew: { path: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 11v5M9.5 13.5h5' },
   fsEye: { path: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0' },
   fsOpen: { path: 'M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1 M3.5 11h18.5l-2 7a2 2 0 0 1-2 1.5H6a2 2 0 0 1-2-1.5z' },
@@ -74,11 +86,12 @@ function iconElement(tag, attributes) {
   return element;
 }
 
-function icon(name, color = '#fff') {
+function icon(name, color = 'currentColor') {
+  color=({'#a9c6f8':'var(--icon-ink, #a9c6f8)','#cbd8ef':'var(--text-soft, #cbd8ef)','#a9b9d3':'var(--icon-ink, #a9b9d3)','#dbe7ff':'var(--text-soft, #dbe7ff)','#9aa1ae':'var(--muted, #9aa1ae)','#4ade80':'var(--good, #4ade80)'})[color]??color;
   const reference = referenceOutlines[name];
   const size = reference ? 24 : 48;
   const svg = iconElement('svg', {
-    class: 'ui-icon', viewBox: '0 0 ' + size + ' ' + size, width: 20, height: 20,
+    class: 'ui-icon', 'data-glyph':name, viewBox: '0 0 ' + size + ' ' + size, width: 20, height: 20,
     'aria-hidden': 'true', focusable: 'false',
     fill: 'none', stroke: color, 'stroke-width': reference ? 1.6 : 1.8,
     'stroke-linecap': 'round', 'stroke-linejoin': 'round'

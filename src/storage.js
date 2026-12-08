@@ -1,6 +1,8 @@
 'use strict';
 
 const { httpsFetch, pinnedDispatcher } = require('./transport');
+const { StorageQueue } = require('./storage-queue');
+const requestQueue = new StorageQueue();
 
 const { randomUUID } = require('node:crypto');
 const { openAsBlob } = require('node:fs');
@@ -23,6 +25,7 @@ const APIS = {
   delete: 'SYNO.FileStation.Delete',
   rename: 'SYNO.FileStation.Rename',
   extract: 'SYNO.FileStation.Extract',
+  sharing: 'SYNO.FileStation.Sharing',
   move: 'SYNO.FileStation.CopyMove'
 };
 const DSM_ERRORS = {
@@ -86,8 +89,15 @@ function endpoint(value, provider) {
   return provider === 'synology' ? url.origin : url.href.replace(/\/$/u, '') + '/';
 }
 
-async function request(url, options = {}, signal, timeout = 30000) {
-  const limit = AbortSignal.timeout(timeout);
+function request(url, options = {}, signal, timeout = 30000) {
+  return requestQueue.request(async () => {
+    const limit = AbortSignal.timeout(timeout);
+    const activeSignal = signal ? AbortSignal.any([signal, limit]) : limit;
+    return { response: await sendRequest(url, options, activeSignal, limit), signal: activeSignal };
+  }, signal);
+}
+
+async function sendRequest(url, options, signal, limit) {
   try {
     const response = await httpsFetch(url, {
       ...options, redirect: 'manual', cache: 'no-store',
@@ -99,8 +109,8 @@ async function request(url, options = {}, signal, timeout = 30000) {
     }
     return response;
   } catch (error) {
-    if (signal?.aborted) throw signal.reason;
     if (limit.aborted) throw Object.assign(new Error('저장소 응답 시간이 초과됐습니다.'), { code: 'SONAC_NETWORK' });
+    if (signal?.aborted) throw signal.reason;
     const code = error.cause?.code;
     if (code === 'SONAC_CERT_PIN') throw new Error('NAS 인증서 공개 키가 등록한 값과 다릅니다.');
     if (code?.includes('CERT') || code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE') {
@@ -231,18 +241,19 @@ class Synology {
       api: 'SYNO.API.Info', version: '1', method: 'query', query: Object.values(APIS).join(',')
     });
     const info = await dsmJSON(await request(infoURL, { dispatcher: this.dispatcher }, signal), 'DSM API 조회');
-    const supported = { auth: 6, list: 2, download: 2, upload: 2, delete: 2, mkdir: 2, rename: 2, extract: 2, move: 3 };
+    const supported = { auth: 6, list: 2, download: 2, upload: 2, delete: 2, mkdir: 2, rename: 2, extract: 2, move: 3, sharing: 3 };
     delete this.methods.delete;
     delete this.methods.mkdir;
     delete this.methods.rename;
     delete this.methods.extract;
     delete this.methods.move;
+    delete this.methods.sharing;
     for (const [type, api] of Object.entries(APIS)) {
       const entry = info?.[api];
       const version = Math.max(Number(entry?.minVersion), Math.min(supported[type], Number(entry?.maxVersion)));
       if (!/^(?:[\w-]+\/)*[\w.-]+\.cgi$/u.test(entry?.path || '') || !Number.isInteger(version) ||
-          version > Number(entry.maxVersion) || (type === 'move' && version < 3) || (!['auth', 'rename'].includes(type) && version < 2)) {
-        if (['delete', 'mkdir', 'rename', 'extract', 'move'].includes(type)) continue;
+          version > Number(entry.maxVersion) || (['move','sharing'].includes(type) && version < 3) || (!['auth', 'rename'].includes(type) && version < 2)) {
+        if (['delete', 'mkdir', 'rename', 'extract', 'move', 'sharing'].includes(type)) continue;
         throw new Error('DSM File Station API를 찾을 수 없습니다. NAS에서 File Station 패키지 상태를 확인하세요.');
       }
       this.methods[type] = { api, version: String(version), url: new URL('/webapi/' + entry.path, origin) };
@@ -363,6 +374,15 @@ class Synology {
     await dsmJSON(await this.post('mkdir', 'create', {
       folder_path: JSON.stringify([remotePath(folder)]), name: JSON.stringify([name])
     }, signal));
+  }
+
+  async shareFile(filename, signal) {
+    if (!this.methods.sharing) throw new Error('NAS에서 File Station 공유 링크 기능을 사용할 수 없습니다.');
+    const data = await dsmJSON(await this.post('sharing','create',{path:JSON.stringify(remotePath(filename))},signal));
+    const link = data?.links?.[0]?.url || data?.url;
+    let url;try { url = new URL(link); } catch { throw new Error('NAS에서 공유 링크를 만들지 못했습니다.'); }
+    if (!['https:','http:'].includes(url.protocol) || url.username || url.password) throw new Error('NAS 공유 링크 주소가 올바르지 않습니다.');
+    return url.href;
   }
 
   async rename(folder, entry, name, signal) {

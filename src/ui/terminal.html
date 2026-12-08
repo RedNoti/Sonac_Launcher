@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <title>sonac launcher · 터미널</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="vendor/xterm.css">
   <script defer src="icons.js"></script>
@@ -31,6 +32,11 @@
         </div>
         <div id="terminal-command-filter" class="terminal-command-filter" role="group" aria-label="명령어 분류" hidden></div>
         <div id="terminal-command-list" class="terminal-command-list" role="group" aria-label="명령어 목록"></div>
+        <div class="terminal-backup-actions">
+          <button id="terminal-command-export" type="button" disabled>백업 저장</button>
+          <button id="terminal-command-import" type="button" disabled>불러오기</button>
+        </div>
+        <p id="terminal-backup-status" class="work-meta" role="status" hidden></p>
         <p id="terminal-commands-error" class="notice bad" role="alert" hidden></p>
       </section>
     </header>

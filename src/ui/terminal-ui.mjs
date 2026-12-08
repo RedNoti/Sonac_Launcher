@@ -15,6 +15,9 @@ const remove = document.querySelector('#terminal-command-remove');
 const save = form.querySelector('[type=submit]');
 const close = document.querySelector('#terminal-command-close');
 const listError = document.querySelector('#terminal-commands-error');
+const exportCommands = document.querySelector('#terminal-command-export');
+const importCommands = document.querySelector('#terminal-command-import');
+const backupStatus = document.querySelector('#terminal-backup-status');
 const editorError = document.querySelector('#terminal-command-error');
 const tabList = document.querySelector('#terminal-tabs');
 const addTab = document.querySelector('#terminal-tab-add');
@@ -27,6 +30,18 @@ let saving = false;
 let commandCategory = '';
 let activeTab;
 let nextTabId = 1;
+
+function terminalTheme() {
+  const light=document.documentElement.dataset.theme==='light';
+  return light?{background:'#e7ecf3',foreground:'#273348',cursor:'#3169c7',selectionBackground:'#2f66d833',black:'#273348',red:'#a73749',green:'#187950',yellow:'#8b6615',blue:'#2c64bd',magenta:'#88519c',cyan:'#237987',white:'#5c6a7e',brightBlack:'#78869a',brightRed:'#bb4054',brightGreen:'#20855d',brightYellow:'#9b711a',brightBlue:'#3970c9',brightMagenta:'#995daf',brightCyan:'#2b8794',brightWhite:'#273348'}:
+    {background:'#090b0f',foreground:'#f2f4f8',cursor:'#8ab4ff',selectionBackground:'#8ab4ff44'};
+}
+function applyAppearance(light) {
+  window.setSonacTheme?.(light);
+  for(const tab of tabs.values())tab.terminal.options.theme=terminalTheme();
+}
+api.onAppearance?.(applyAppearance);
+if(api.appearance)void api.appearance().then(applyAppearance).catch(()=>{});
 
 function showError(element, message = '') {
   element.textContent = message;
@@ -77,7 +92,7 @@ function drawCommands(category = commandCategory) {
     details.append(name, categoryLabel);
     insert.append(avatar, details);
     insert.title = item.command;
-    insert.disabled = !activeTab?.ready;
+    insert.disabled = !activeTab?.ready || saving;
     insert.addEventListener('click', () => {
       commandsPanel.hidePopover();
       activeTab.terminal.focus();
@@ -87,6 +102,7 @@ function drawCommands(category = commandCategory) {
     edit.type = 'button';
     edit.title = item.name + ' 편집';
     edit.setAttribute('aria-label', edit.title);
+    edit.disabled = saving;
     edit.append(icon('pencil', '#a9b9d3'));
     edit.addEventListener('click', () => openEditor(item));
     const arrow = document.createElement('span');
@@ -121,6 +137,7 @@ async function changeCommands(action, category) {
     showError(editorError, error.message);
   } finally {
     saving = save.disabled = remove.disabled = close.disabled = false;
+    drawCommands(category);
   }
 }
 
@@ -138,6 +155,30 @@ form.addEventListener('submit', event => {
     category.trim().normalize('NFC') || '\u0000');
 });
 remove.addEventListener('click', () => void changeCommands(() => api.removeCommand(editing.id)));
+
+async function transferCommands(importing) {
+  if (saving) return;
+  saving = exportCommands.disabled = importCommands.disabled = add.disabled = true;
+  drawCommands();
+  showError(listError);
+  showError(backupStatus, importing ? '백업 파일을 선택하세요…' : '저장 위치를 선택하세요…');
+  try {
+    const result = await (importing ? api.importCommands() : api.exportCommands());
+    if (!result) return showError(backupStatus);
+    if (importing) {
+      commands = result.commands;
+      showError(backupStatus, result.added + '개 불러옴' + (result.skipped ? ' · 중복 ' + result.skipped + '개 건너뜀' : ''));
+    } else showError(backupStatus, result.count + '개 백업 완료 · ' + result.filename);
+  } catch (error) {
+    showError(backupStatus);
+    showError(listError, error.message);
+  } finally {
+    saving = exportCommands.disabled = importCommands.disabled = add.disabled = false;
+    drawCommands();
+  }
+}
+exportCommands.addEventListener('click', () => void transferCommands(false));
+importCommands.addEventListener('click', () => void transferCommands(true));
 
 document.querySelector('#terminal-home').addEventListener('click', () => {
   void api.home().catch(error => showError(status, error.message));
@@ -203,7 +244,7 @@ async function openTab() {
   const terminal = new Terminal({
     fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, "D2Coding", monospace',
     fontSize: 15, lineHeight: 1.65, cursorBlink: true,
-    theme: { background: '#090b0f', foreground: '#f2f4f8', cursor: '#8ab4ff' }
+    theme: terminalTheme()
   });
   const fit = new FitAddon();
   const tab = { id, pane, button, terminal, fit, ready: false };
@@ -259,7 +300,7 @@ api.onData(({ id, data, exitCode }) => {
 new ResizeObserver(() => activeTab?.fit.fit()).observe(body);
 void api.commands().then(items => {
   commands = items;
-  add.disabled = false;
+  add.disabled = exportCommands.disabled = importCommands.disabled = false;
   drawCommands();
 }).catch(error => showError(listError, error.message));
 void openTab();

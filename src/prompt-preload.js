@@ -9,6 +9,7 @@ async function call(name, ...args) {
 }
 
 contextBridge.exposeInMainWorld('promptView', {
+  initialLightMode: process.argv.includes('--sonac-light-mode=true'),
   details: () => call('promptDetails'),
   answer: accepted => call('promptAnswer', accepted)
 });

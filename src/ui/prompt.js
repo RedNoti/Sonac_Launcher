@@ -26,6 +26,7 @@ dialog.addEventListener('cancel', event => {
 });
 
 void api.details().then(value => {
+  window.setSonacTheme?.(value.lightMode===true);
   document.getElementById('prompt-title').textContent = value.title;
   message.textContent = value.message || '';
   message.hidden = !value.message;

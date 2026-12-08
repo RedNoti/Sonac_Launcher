@@ -5,10 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; connect-src 'self'; worker-src 'self'; font-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
   <title>sonac launcher</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css">
   <script defer src="browser-preview.js"></script>
   <script defer src="icons.js"></script>
   <script defer src="workspace-ui.js"></script>
+  <script defer src="notice-dock.js"></script>
+  <script defer src="mail-ui.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -17,17 +20,16 @@
       <div class="usage-steps">
         <section class="usage-step" aria-labelledby="usage-welcome">
           <img class="usage-logo" src="app.png" width="64" height="64" alt="">
-          <h1 id="usage-welcome" tabindex="-1">SONAC LAUNCHER에 오신 것을 환영합니다</h1>
-          <p>이 PC에서 사용할 기능을 선택하세요.</p>
+          <h1 id="usage-welcome" tabindex="-1">SONAC LAUNCHER에<br>오신 것을 환영합니다</h1>
         </section>
         <section class="usage-step" aria-labelledby="usage-choose" hidden>
           <h1 id="usage-choose" tabindex="-1">어떤 용도로 사용할까요?</h1>
-          <p>선택한 기능을 시작 화면에 표시합니다.</p>
           <form id="usage-choice" class="usage-options" aria-labelledby="usage-choose">
-            <label><input type="radio" name="mode" value="nas"><span class="usage-option-icon dsm"></span><strong>NAS</strong></label>
-            <label><input type="radio" name="mode" value="server"><span class="usage-option-icon server-update"></span><strong>서버 업데이터</strong></label>
-            <label><input type="radio" name="mode" value="both"><span class="usage-option-icon both"></span><strong>둘 다</strong></label>
+            <label><input type="checkbox" name="feature" value="nas"><span class="usage-option-icon dsm"></span><strong>NAS</strong></label>
+            <label><input type="checkbox" name="feature" value="server"><span class="usage-option-icon server-update"></span><strong>서버 업데이터</strong></label>
+            <label><input type="checkbox" name="feature" value="mail"><span class="usage-option-icon mail"></span><strong>메일</strong></label>
           </form>
+          <label class="usage-select-all"><input id="usage-select-all" type="checkbox" form="usage-choice"> 모두 선택</label>
         </section>
         <section class="usage-step usage-account" aria-labelledby="usage-account-title" hidden>
           <h1 id="usage-account-title" tabindex="-1">계정 연결</h1>
@@ -39,11 +41,26 @@
           <h1 id="usage-ready" tabindex="-1">준비가 끝났어요</h1>
           <p id="usage-summary"></p>
         </section>
+        <section class="usage-step usage-address" aria-labelledby="usage-address-title" hidden>
+          <h1 id="usage-address-title" tabindex="-1">NAS 주소 입력</h1>
+          <p>저장할 이름과 Synology NAS 주소를 적어주세요.</p>
+          <div id="usage-address-slot"></div>
+        </section>
+        <section class="usage-step usage-tutorial" aria-labelledby="usage-apps-title" hidden>
+          <div class="usage-demo usage-demo-apps" aria-hidden="true"></div>
+          <h1 id="usage-apps-title" tabindex="-1">앱 아이콘을 눌러 시작해요</h1>
+          <p>홈에서 쓸 앱을 고르면 해당 화면으로 부드럽게 넘어가요.<br>뒤로 가기는 왼쪽 위 버튼이에요.</p>
+        </section>
+        <section class="usage-step usage-tutorial" aria-labelledby="usage-notice-title" hidden>
+          <div class="usage-demo" aria-hidden="true"><div class="usage-demo-notice"><span class="usage-demo-art"></span><span class="usage-demo-track">음악 재생 중<small>선택한 음악을 듣고 있어요</small></span><span class="usage-demo-controls"></span></div></div>
+          <h1 id="usage-notice-title" tabindex="-1">알림은 화면 아래에 떠요</h1>
+          <p>음악 재생과 파일 업로드 상태가 아래 가운데에 나타나요.<br>누르면 위로 펼쳐지고, 아래로 쓸면 접혀요.</p>
+        </section>
       </div>
       <p id="usage-error" class="error" role="alert" hidden></p>
       <footer class="usage-controls">
         <div class="usage-progress" role="progressbar" aria-label="초기 설정 진행" aria-valuemin="1" aria-valuemax="4" aria-valuenow="1">
-          <span></span><span></span><span></span><span></span><span hidden></span>
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
         </div>
         <div class="work-actions">
           <button id="usage-close" type="button" hidden>닫기</button>
@@ -82,7 +99,7 @@
           <label id="nas-name-label">NAS 이름
             <input name="name" placeholder="예: 작업실 NAS" maxlength="48" required>
           </label>
-          <label id="address-label">DSM HTTPS 또는 QuickConnect 주소
+          <label id="address-label">DSM 주소 또는 QuickConnect 주소
             <input name="url" inputmode="url" placeholder="nas.example.com:5001" required spellcheck="false">
           </label>
           <label>사용자 이름
@@ -385,8 +402,6 @@
             <button id="sync-now" class="account-button" title="모두 동기화" aria-label="모두 동기화"></button>
             <button id="update-now" class="account-button" title="업데이트 다운로드" aria-label="업데이트 다운로드" hidden></button>
             <button id="edit-button" class="account-button" title="런처 편집" aria-label="런처 편집"></button>
-            <button id="music-toggle" class="account-button" type="button" aria-label="음악 플레이어 열기"
-              aria-controls="music-panel" aria-expanded="false" title="음악 플레이어 열기"></button>
             <button id="account-button" class="account-button" title="설정" aria-label="설정"></button>
           </div>
         </header>
@@ -402,46 +417,40 @@
       </div>
     </main>
 
-    <aside id="music-panel" class="music-panel" aria-labelledby="music-title" inert>
-      <div class="music-panel-content">
-        <header class="work-heading">
-          <h2 id="music-title" tabindex="-1">음악 플레이어</h2>
-        </header>
-        <div class="media-folder-row">
-          <p id="audio-folder" class="work-meta"></p>
-
-        </div>
-        <div class="music-current">
-          <div id="music-art" class="music-art" aria-hidden="true">
-            <img id="music-cover" alt="" hidden>
-          </div>
-          <div class="music-meta">
-            <strong id="audio-current">곡을 선택하세요</strong>
-            <span id="music-track-detail" class="work-meta">재생할 곡을 골라 주세요</span>
-          </div>
-          <div class="music-progress">
-            <input id="music-seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="재생 위치" disabled>
-            <div><span id="music-elapsed">0:00</span><span id="music-duration">0:00</span></div>
-          </div>
-          <div class="music-controls">
-            <button id="audio-prev" class="account-button" type="button" aria-label="이전 곡" title="이전 곡" disabled></button>
-            <button id="music-play" class="account-button primary" type="button" aria-label="재생" title="재생" disabled></button>
-            <button id="audio-next" class="account-button" type="button" aria-label="다음 곡" title="다음 곡" disabled></button>
-          </div>
-          <label class="player-volume">볼륨 <input id="music-volume" type="range" min="0" max="100" step="1" value="100"></label>
-          <audio id="audio-playback" preload="auto" hidden></audio>
-          <audio id="audio-preload" preload="auto" hidden></audio>
-        </div>
-        <p id="audio-status" class="notice" role="status" hidden></p>
-        <div id="audio-list" class="music-library" aria-label="앨범 및 재생 목록"></div>
-      </div>
-    </aside>
   </div>
+  <main id="music-panel" class="home music-page" aria-labelledby="music-title" hidden inert>
+    <header class="music-page-header"><button id="music-back" type="button" aria-label="홈으로"></button><h1 id="music-title" tabindex="-1">음악 플레이어</h1></header>
+    <div class="music-page-layout">
+      <section class="music-page-current" aria-label="재생 중">
+        <div id="music-art" class="music-art"><img id="music-cover" alt="" hidden></div>
+        <div class="music-meta"><strong id="audio-current">곡을 선택하세요</strong><span id="music-track-detail">재생할 곡을 골라 주세요</span><small id="music-track-folder"></small></div>
+        <div class="music-progress"><input id="music-seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="재생 위치" disabled><div><span id="music-elapsed">0:00</span><span id="music-duration">0:00</span></div></div>
+        <div class="music-page-controls">
+          <button id="music-shuffle" type="button" aria-label="셔플" aria-pressed="false"></button>
+          <button id="audio-prev" type="button" aria-label="이전 곡" disabled></button>
+          <button id="music-play" type="button" aria-label="재생" disabled></button>
+          <button id="audio-next" type="button" aria-label="다음 곡" disabled></button>
+          <button id="music-repeat" type="button" aria-label="반복 끔" title="반복 끔" aria-pressed="false"></button>
+        </div>
+        <label class="player-volume">볼륨 <input id="music-volume" type="range" min="0" max="100" value="100" aria-label="음악 볼륨"></label>
+      </section>
+      <section class="music-page-library" aria-label="음악 라이브러리">
+        <div id="music-library-heading" class="music-library-heading"></div>
+        <p id="audio-folder" class="work-meta"></p>
+        <div class="music-library-body">
+          <div id="audio-list" class="music-library" aria-label="폴더 및 곡 목록"></div>
+          <p id="audio-status" class="notice music-library-status" role="status" hidden></p>
+        </div>
+      </section>
+    </div>
+  </main>
+  <audio id="audio-playback" preload="auto" hidden></audio><audio id="audio-preload" preload="auto" hidden></audio>
+
+  <main id="mail-page" class="mail-page" aria-label="메일" hidden></main>
 
   <main id="video-page" class="home video-page" aria-labelledby="video-title" hidden>
     <header class="work-heading">
-      <h1 id="video-title" tabindex="-1">영상 플레이어</h1>
-      <button id="video-back" type="button">← 홈</button>
+      <div class="video-page-heading"><button id="video-back" class="account-button" type="button" aria-label="홈으로" title="홈으로"></button><h1 id="video-title" tabindex="-1">영상 플레이어</h1></div>
     </header>
     <div class="media-folder-row">
       <p id="video-folder" class="work-meta"></p>
@@ -516,6 +525,27 @@
       <section id="settings-launcher" class="settings-section" aria-labelledby="settings-launcher-title" hidden>
         <h2 id="settings-launcher-title" tabindex="-1">런처</h2>
         <div class="settings-group">
+          <div class="setting-option appearance-option">
+            <span class="appearance-caption"><span>화면 모드</span><span class="appearance-divider" aria-hidden="true">|</span><span class="appearance-mode-label" aria-live="polite"><span id="appearance-mode-text">다크 모드</span></span></span>
+            <button class="appearance-toggle" id="settings-appearance" type="button" role="switch" aria-checked="true" aria-label="다크 모드 사용">
+      <span class="knob"></span>
+      <span class="ripple"></span>
+      <span class="star s1"></span><span class="star s2"></span><span class="star s3"></span>
+
+      
+      <svg class="theme-symbol sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="12" cy="12" r="4.2" fill="currentColor"/>
+        <g class="rays">
+          <path d="M12 2.2v2.6M12 19.2v2.6M2.2 12h2.6M19.2 12h2.6M5.1 5.1l1.8 1.8M17.1 17.1l1.8 1.8M5.1 18.9l1.8-1.8M17.1 6.9l1.8-1.8"/>
+        </g>
+      </svg>
+
+      
+      <svg class="theme-symbol moon" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a.7.7 0 0 0-.9-.9A9.6 9.6 0 1 0 21.4 15.5a.7.7 0 0 0-.9-.9z"/>
+      </svg>
+    </button>
+          </div>
           <label class="setting-option">
             <span><span id="settings-tray-label">메뉴 막대 아이콘 표시</span> <small>아이콘에서 런처를 다시 열 수 있습니다.</small></span>
             <input id="settings-tray" class="setting-switch" type="checkbox" role="switch">
@@ -524,6 +554,7 @@
             <span>PC 로그인 시 자동 시작</span>
             <input id="settings-launch" class="setting-switch" type="checkbox" role="switch">
           </label>
+
           <label class="setting-option">
             <span>파일 작업 확인창 생략 <small>업로드·이동·삭제를 바로 실행합니다. 필수 보안 확인은 항상 표시됩니다.</small></span>
             <input id="settings-skip-file-confirmations" class="setting-switch" type="checkbox" role="switch">
@@ -649,6 +680,7 @@
         <button id="up-button" class="icon-button" title="상위 폴더" aria-label="상위 폴더"></button>
         <button id="refresh-button" class="icon-button" title="새로고침" aria-label="새로고침"></button>
         <nav id="breadcrumbs" aria-label="폴더 경로"></nav>
+        <button id="upload-folder-button">폴더 업로드</button>
         <button class="primary" id="upload-button">파일 업로드</button>
         <button class="primary" id="pick-button" hidden>이 폴더 선택</button>
       </div>
@@ -828,6 +860,7 @@
   <div id="update-bar" class="update-bar" hidden>
     <div id="update-message" role="status"></div>
   </div>
+  <div id="notice-dock" aria-label="재생 및 작업 알림">
   <section id="update-now-bar" class="now-notice" aria-label="런처 업데이트" hidden>
     <div id="update-notice-detail" class="now-detail" inert>
       <div class="now-detail-heading"><strong>런처 업데이트</strong></div>
@@ -860,6 +893,33 @@
       </button>
       <button id="transfer-retry" class="primary now-action" type="button" hidden>다시 시도</button>
     </div>
+  </section>  <section id="music-nowbar" class="now-notice music-nowbar" aria-label="음악 재생 알림" hidden>
+    <div id="music-now-detail" class="now-detail music-now-detail" inert>
+      <div class="music-now-art"><span id="music-now-art-fallback" aria-hidden="true"></span><img id="music-now-cover" alt="" hidden>
+        <button id="music-now-collapse" type="button" aria-label="접기"></button>
+        <div class="music-now-caption"><strong id="music-now-title"></strong><span id="music-now-artist"></span></div>
+      </div>
+      <input id="music-now-seek" class="music-now-seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="재생 위치" disabled>
+      <div class="music-now-times"><span id="music-now-elapsed">0:00</span><span id="music-now-duration">0:00</span></div>
+      <div class="music-now-controls">
+        <button id="music-like" type="button" aria-label="좋아요" aria-pressed="false"></button>
+        <button type="button" data-music-action="previous" aria-label="이전 곡"></button>
+        <button type="button" data-music-action="play" aria-label="재생" disabled></button>
+        <button type="button" data-music-action="next" aria-label="다음 곡"></button>
+        <button id="music-now-shuffle" type="button" aria-label="셔플" aria-pressed="false"></button>
+      </div>
+      <div class="music-now-tools"><button id="music-library-open" type="button">음악 목록</button><button id="music-stop" type="button">재생 종료</button></div>
+      <p id="music-now-status" class="now-detail-note" role="status" hidden></p>
+    </div>
+    <div class="now-row music-now-row">
+      <div id="music-now-toggle" class="music-now-toggle" role="button" tabindex="0" aria-expanded="false" aria-controls="music-now-detail" aria-label="음악 플레이어 펼치기">
+        <span class="now-ring" aria-hidden="true"><svg class="now-ring-svg" viewBox="0 0 40 40"><circle class="now-ring-track" cx="20" cy="20" r="16"/><circle class="now-ring-fill" cx="20" cy="20" r="16" pathLength="100"/></svg><span class="music-mini-art"><span id="music-mini-fallback"></span><img id="music-mini-cover" alt="" hidden></span></span>
+        <span class="music-mini-meta"><strong id="music-mini-title"></strong><small id="music-mini-artist"></small></span>
+      </div>
+      <div class="music-mini-controls"><button type="button" data-music-action="previous" aria-label="이전 곡"></button><button type="button" data-music-action="play" aria-label="재생" disabled></button><button type="button" data-music-action="next" aria-label="다음 곡"></button></div>
+    </div>
   </section>
+  </div>
+
 </body>
 </html>

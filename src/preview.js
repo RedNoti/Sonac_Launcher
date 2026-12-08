@@ -16,8 +16,11 @@ const dependencies = path.join(__dirname, '..', 'node_modules');
 const files = {
   'index.html': 'text/html; charset=utf-8',
   'style.css': 'text/css; charset=utf-8',
+  'theme.js': 'text/javascript; charset=utf-8',
+  'mail-ui.js': 'text/javascript; charset=utf-8',
   'app.js': 'text/javascript; charset=utf-8',
   'workspace-ui.js': 'text/javascript; charset=utf-8',
+  'notice-dock.js': 'text/javascript; charset=utf-8',
   'icons.js': 'text/javascript; charset=utf-8',
   'preview-ui.mjs': 'text/javascript; charset=utf-8',
   'media-subtitles.mjs': 'text/javascript; charset=utf-8',
@@ -271,12 +274,12 @@ async function* fileBytes(job, start, end, signal) {
 
 async function serve(request, hostname = 'app') {
   const url = new URL(request.url);
-  const terminal = new Set(['/terminal.html', '/terminal-ui.mjs', '/style.css', '/vendor/xterm.css',
+  const terminal = new Set(['/terminal.html', '/terminal-ui.mjs', '/style.css', '/theme.js', '/vendor/xterm.css',
     '/vendor/xterm.mjs', '/vendor/fit.mjs']);
-  const prompt = new Set(['/prompt.html', '/prompt.js', '/style.css']);
+  const prompt = new Set(['/prompt.html', '/prompt.js', '/style.css', '/theme.js']);
   const allowed = hostname === 'terminal' ? terminal.has(url.pathname) || url.pathname === '/icons.js' :
     hostname === 'prompt' ? prompt.has(url.pathname) || url.pathname === '/icons.js' :
-      url.pathname === '/style.css' || (!terminal.has(url.pathname) && !prompt.has(url.pathname));
+      ['/style.css','/theme.js'].includes(url.pathname) || (!terminal.has(url.pathname) && !prompt.has(url.pathname));
   if (url.protocol !== 'sonac:' || url.host !== hostname || !['GET', 'HEAD'].includes(request.method) || !allowed) {
     return new Response(null, { status: 404 });
   }

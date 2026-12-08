@@ -49,6 +49,36 @@ async function musicTags(filename) {
   }
 }
 
+// Read only a bounded prefix for library thumbnails; never download whole albums.
+async function musicStreamTags(response, signal) {
+  if (!response.body) return {};
+  const reader = response.body.getReader();
+  let consumed = 0;
+  const stream = new ReadableStream({
+    async pull(controller) {
+      try {
+        signal?.throwIfAborted();
+        const {value,done} = await reader.read();
+        if (done) return controller.close();
+        consumed += value.byteLength;
+        if (consumed > 8 * 1024 ** 2) throw new Error('메타데이터 읽기 한도 초과');
+        controller.enqueue(value);
+      } catch (error) { controller.error(error); }
+    },
+    cancel() { return reader.cancel().catch(() => {}); }
+  });
+  try {
+    const { parseWebStream, selectCover } = await import('music-metadata');
+    const { common, format } = await parseWebStream(stream, response.headers.get('content-type') || undefined,
+      {duration:false,skipPostHeaders:true,maxMemoryAllocation:8*1024**2});
+    signal?.throwIfAborted();
+    const cover = selectCover(common.picture);
+    return {title:common.title?.slice(0,300),artist:common.artist?.slice(0,300),album:common.album?.slice(0,300),
+      duration:format.duration,cover:artwork(cover?.data)};
+  } catch { signal?.throwIfAborted(); return {}; }
+  finally { await reader.cancel().catch(() => {}); }
+}
+
 async function scanMediaFolders(root, list, signal, kind = 'audio') {
   const folders = [{ path: root, name: root.split('/').at(-1) || '선택한 폴더', depth: 0 }];
   const seen = new Set([root]);
@@ -87,4 +117,4 @@ async function scanMediaFolders(root, list, signal, kind = 'audio') {
   return { entries, subtitles, truncated, skipped };
 }
 
-module.exports = { scanMediaFolders, musicTags, coverFile, readArtwork };
+module.exports = { scanMediaFolders, musicTags, musicStreamTags, coverFile, readArtwork };

@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { scanMediaFolders, musicTags } = require('../src/music-library');
+const { scanMediaFolders, musicTags, musicStreamTags } = require('../src/music-library');
 
 test('NAS music groups tracks by their actual folders and discovers cover images', async () => {
   const lists = {
@@ -55,6 +55,10 @@ test('music tags decode the embedded front cover and artist from a cached file w
   assert.equal(result.artist, 'Example artist');
   assert.equal(result.cover.type, 'image/png');
   assert.deepEqual(Buffer.from(result.cover.bytes), png);
+  const streamed = await musicStreamTags(new Response(riff), new AbortController().signal);
+  assert.equal(streamed.title, 'Example track');
+  assert.equal(streamed.artist, 'Example artist');
+  assert.deepEqual(Buffer.from(streamed.cover.bytes), png);
 });
 
 test('video libraries find nested Matroska files and sidecar subtitles', async () => {
@@ -67,4 +71,29 @@ test('video libraries find nested Matroska files and sidecar subtitles', async (
   const library = await scanMediaFolders('/video', async folder => listings[folder], undefined, 'video');
   assert.equal(library.entries[0].folder, '/video/Movie');
   assert.equal(library.subtitles[0].name, 'film.ko.smi');
+});
+
+
+test('background music metadata closes its source stream when a format cannot be parsed', async () => {
+  let cancelled = false;
+  let chunks = 0;
+  const body = new ReadableStream({
+    pull(controller) { chunks++; controller.enqueue(new Uint8Array(65536)); },
+    cancel() { cancelled = true; }
+  });
+  assert.deepEqual(await musicStreamTags(new Response(body), new AbortController().signal), {});
+  assert.equal(cancelled, true);
+  assert(chunks <= 131, 'thumbnail parsing must not consume an entire large audio file');
+});
+
+test('background music metadata respects cancellation and releases its source', async () => {
+  let cancelled = false;
+  const abort = new AbortController();
+  abort.abort(new Error('music library closed'));
+  const response = new Response(new ReadableStream({
+    pull(controller) { controller.enqueue(new Uint8Array(128)); },
+    cancel() { cancelled = true; }
+  }));
+  await assert.rejects(musicStreamTags(response, abort.signal), /music library closed/);
+  assert.equal(cancelled, true);
 });

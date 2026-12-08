@@ -2,8 +2,8 @@
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
-const methods = ['state', 'setUsageMode', 'setPreference', 'login', 'logout', 'switchNas', 'list', 'listLocal', 'chooseLocal', 'settings', 'sync', 'syncAll',
-  'layout', 'upload', 'download', 'delete', 'mkdir', 'renameFile', 'extractArchive', 'moveNas', 'preview', 'mediaFolder', 'mediaPlay', 'mediaCompatible', 'mediaSubtitle', 'closePreview', 'checkUpdate', 'installUpdate', 'openLink',
+const methods = ['mailState','mailTest','mailAdd','mailSync','mailRead','mailAction','mailSend','mailRemove','mailLogout','mailAttachPick','mailAttachNas','mailAttachRelease','state', 'setUsageMode', 'setPreference', 'login', 'logout', 'switchNas', 'list', 'listLocal', 'chooseLocal', 'settings', 'sync', 'syncAll',
+  'layout', 'upload', 'download', 'delete', 'mkdir', 'renameFile', 'extractArchive', 'moveNas', 'preview', 'mediaFolder', 'musicMetadata', 'mediaPlay', 'mediaCompatible', 'mediaSubtitle', 'closePreview', 'checkUpdate', 'installUpdate', 'openLink',
   'uninstallMac', 'terminal', 'remoteWrites', 'serverUpdaterLogin', 'serverUpdaterLogout', 'serverUpdaterRestore',
   'serverFileAdd', 'serverFileRemove', 'serverFileOpen', 'serverMonitorSettings', 'serverMonitorTarget', 'serverMonitorCheck', 'aiHistory', 'aiManageChat', 'aiPickFiles', 'aiChat', 'aiTitle', 'aiCancel',
   'serverAssets', 'serverDeploy', 'serverRun', 'serverStop', 'serverLogs', 'serverDeploymentFolder', 'serverDataFolder',
@@ -39,5 +39,6 @@ launcher.onAiPhase = callback => {
   ipcRenderer.on('launcher:aiPhase', (_event, requestId, phase) => callback(requestId, phase));
 };
 launcher.platform = process.platform;
+launcher.initialLightMode = process.argv.includes('--sonac-light-mode=true');
 
 contextBridge.exposeInMainWorld('launcher', launcher);

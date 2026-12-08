@@ -1,7 +1,7 @@
 {
   "name": "sonac_launcher",
   "productName": "sonac launcher",
-  "version": "0.4.7",
+  "version": "0.5.2",
   "description": "Windows와 macOS용 개인 파일 런처",
   "main": "src/main.js",
   "private": true,
@@ -10,7 +10,7 @@
     "build": "npm run build:mac && npm run build:win",
     "build:mac": "node scripts/package.mjs mac arm64",
     "build:win": "node scripts/package.mjs win",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/storage.js && node --check src/sync.js && node --check src/ui/app.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/storage.js && node --check src/sync.js && node --check src/ui/app.js && node --check src/mail-service.js && node --check src/mail-handlers.js && node --check src/ui/mail-ui.js && node --check src/mail-attachments.js && node --check src/windows-shell.js",
     "test": "node --test"
   },
   "dependencies": {
@@ -19,8 +19,11 @@
     "cfb": "1.2.2",
     "fflate": "0.8.3",
     "firebase": "13.4.0",
+    "imapflow": "2.12.2",
+    "mailparser": "3.15.2",
     "music-metadata": "12.8.1",
     "node-pty": "1.1.0",
+    "nodemailer": "10.6.3",
     "pdfjs-dist": "6.5.438",
     "saxes": "6.0.0",
     "undici": "8.13.1"
@@ -31,7 +34,7 @@
     "electron": "45.4.1",
     "resedit": "3.1.1"
   },
-  "releaseVersion": "0.4.5.2",
+  "releaseVersion": "0.5.1.1",
   "overrides": {
     "@firebase/firestore": {
       "@grpc/grpc-js": "1.14.7"

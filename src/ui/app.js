@@ -6,7 +6,7 @@ const elements = (id) => $(id).elements;
 const serverTile = ['server-update', '서버 업데이터', 'sync'];
 const groups = [
   { id: 'synology', title: 'SYNOLOGY', tiles: [['dsm', '파일 스테이션']] },
-  { id: 'media', title: '미디어', tiles: [['video', '영상 플레이어'], ['audio', '음악 플레이어']] },
+  { id: 'media', title: '미디어', tiles: [['video', '영상 플레이어'], ['audio', '음악 플레이어'], ['mail', '메일']] },
   { id: 'git', title: 'GIT', tiles: [['github', 'GitHub'], ['terminal', '터미널']] },
   { id: 'services', title: '서비스', tiles: [['ai-assistant', 'AI', 'sparkles']] }
 ];
@@ -21,6 +21,17 @@ let pickerDialog;
 let mediaPicker;
 let choosingAiAttachments = false;
 let musicOpen = false;
+let mailOpen = false;
+let mailIdentity;
+let mailUnread = 0;
+let musicLibraryFolder = null;
+let musicShuffle = false;
+let musicRepeat = 'off';
+const musicHistory = [];
+let musicIdleTimer;
+let musicIdleJob;
+let musicNoticeRemembered = false;
+let musicNoticeExpired = false;
 let videoOpen = false;
 let subtitleUrl;
 let subtitleRequest;
@@ -284,9 +295,22 @@ function drawSigninLoading() {
   $('signin-loading').hidden = !busy;
 }
 
+const mailUI = window.createMailUI({api,icon,toast,
+  onClose:()=>{if(state.usageMode==='mail')return openSettings();return navigate(()=>{mailOpen=false;mailUI.hide();showPage();$('groups').querySelector('.tile:has(.mail)')?.focus();});},
+  onUnread:count=>{mailUnread=count;drawMailBadge();}
+});
+function drawMailBadge() {
+  const tile=$('groups').querySelector('.tile:has(.mail)');
+  if(!tile)return;
+  let badge=tile.querySelector('.mail-unread-badge');
+  if(!badge){badge=make('span','','mail-unread-badge');tile.append(badge);}
+  badge.hidden=!mailUnread;badge.textContent=mailUnread>99?'99+':String(mailUnread);
+  tile.setAttribute('aria-label',mailUnread?'메일 · 읽지 않은 메일 '+mailUnread+'통':'메일');
+}
 function showPage() {
   const choosing = !state.usageMode || editingUsage;
-  const showServer = !!state.serverUpdaterAccount && servicePage === 'server';
+  const standaloneMail = state.usageMode === 'mail';
+  const showServer = !!state.serverUpdaterAccount && servicePage === 'server' && !mailOpen;
   const showSettings = settingsOpen && !choosing && !browserMode;
   const aiOpen = servicePage === 'ai' && (state.connected || state.serverUpdaterAccount);
   const showAi = aiOpen && !!state.aiEmail;
@@ -304,7 +328,7 @@ function showPage() {
   }
   const signin = $('signin');
   signin.dataset.serverOnly = String(state.usageMode === 'server');
-  signin.hidden = choosing || showSettings || !!(state.connected || showServer || aiOpen);
+  signin.hidden = choosing || standaloneMail || showSettings || !!(state.connected || showServer || aiOpen);
   $('nas-selection-title').textContent = state.usageMode === 'server' ? '서비스 선택' : '저장소 선택';
   $('nas-profiles').hidden = choosing && usageStep === 2 ? usageConnection === 'server' : state.usageMode === 'server';
   $('signin-services').hidden = state.usageMode === 'nas';
@@ -320,7 +344,13 @@ function showPage() {
   const home = $('home');
   const showVideo = videoOpen && state.connected && !choosing && !showSettings && !browserMode && !state.terminalOpen;
   $('video-page').hidden = !showVideo;
-  const hideHome = showVideo || choosing || showSettings || !state.connected || !!showServer || !!aiOpen || !!browserMode || githubOpen || state.terminalOpen;
+  const showMusic = musicOpen && state.connected && !choosing && !showSettings && !browserMode && !githubOpen && !showServer && !aiOpen && !state.terminalOpen && !showVideo;
+  $('music-panel').hidden = !showMusic;
+  const showMail = (standaloneMail || (mailOpen && mailAvailable())) && !choosing && !showSettings && !browserMode && !githubOpen && !showServer && !aiOpen && !state.terminalOpen;
+  const wasMailVisible = !$('mail-page').hidden;
+  $('mail-page').hidden = !showMail;
+  if(wasMailVisible && !showMail)mailUI.hide();
+  const hideHome = showMail || showMusic || showVideo || choosing || showSettings || !state.connected || !!showServer || !!aiOpen || !!browserMode || githubOpen || state.terminalOpen;
   if (home.hidden && !hideHome) home.style.setProperty('--tile-page-delay', pageTransition ? '260ms' : '0ms');
   home.hidden = hideHome;
   drawMusicPanel();
@@ -328,37 +358,65 @@ function showPage() {
   $('browser').hidden = !state.connected || !browserMode;
 }
 
+function selectedUsageFeatures() {
+  return Array.from($('usage-choice').querySelectorAll('input[name="feature"]:checked'), input => input.value);
+}
+function setSelectedUsageFeatures(features) {
+  for (const input of $('usage-choice').querySelectorAll('input[name="feature"]')) input.checked=features.includes(input.value);
+}
+function enabledFeatures(value=state) {
+  return value?.usageFeatures ?? ({nas:['nas','mail'],server:['server'],both:['nas','server','mail'],mail:['mail']})[value?.usageMode] ?? [];
+}
+function mailAvailable() { const features=enabledFeatures(); return features.includes('mail') && (state.connected || !features.includes('nas')); }
+function usageStage() {
+  return usageStep === 2 ? usageConnection === 'server' ? 'server' : 'nas-account'
+    : ({0:'welcome',1:'purpose',3:'done',4:'nas-address',5:'apps',6:'notice'})[usageStep];
+}
+function usageFlow() {
+  const features = selectedUsageFeatures();
+  if (!features.includes('nas')&&!features.includes('server')) return ['welcome','purpose','done'];
+  return ['welcome','purpose', ...(features.includes('server') ? ['server'] : []),
+    ...(features.includes('nas') ? ['nas-address','nas-account'] : []), 'apps','notice','done'];
+}
+async function goUsageStage(stage) {
+  usageConnection = stage === 'server' ? 'server' : ['nas-address','nas-account'].includes(stage) ? 'nas' : undefined;
+  const index = ({welcome:0,purpose:1,server:2,'nas-address':4,'nas-account':2,apps:5,notice:6,done:3})[stage];
+  if (stage === 'nas-address') {
+    placeUsageAccount(false);
+    $('usage-address-slot').append($('nas-name-label'), $('address-label'));
+  }
+  await moveUsageStep(index);
+}
 function drawUsage() {
-  const mode = elements('usage-choice').mode.value;
-  const summaries = {
-    nas: '시작 화면에서 NAS를 선택하고 연결할 수 있어요.',
-    server: '시작 화면에서 서버 업데이터를 열 수 있어요.',
-    both: '시작 화면에서 NAS를 연결하거나 서버 업데이터를 열 수 있어요.'
-  };
-  $('usage-summary').textContent = summaries[mode] ?? '';
+  const features = selectedUsageFeatures();
+  const stage = usageStage();
+  const flow = usageFlow();
   const busy = usageMoving || usageSaving || loginPending || serverLoginPending;
-  $('usage-prev').hidden = usageStep === 0 || usageStep === 3;
+  $('usage-form').dataset.stage = stage;
+  $('usage-summary').textContent = '시작을 눌러 시작해보세요';
+  $('usage-prev').hidden = ['welcome','done'].includes(stage);
   $('usage-prev').disabled = busy;
-  $('usage-close').hidden = !editingUsage || usageStep === 3;
+  $('usage-close').hidden = !editingUsage || stage === 'done';
   $('usage-close').disabled = busy;
-  $('usage-next').hidden = usageStep === 2;
-  $('usage-next').disabled = usageMoving || usageSaving || (usageStep === 1 && !mode);
-  $('usage-next').textContent = ['시작하기', '다음', '', '열기'][usageStep];
-  $('usage-account-title').textContent = usageConnection === 'server' ? '서버 업데이터 계정 연결' : 'NAS 계정 연결';
-  $('nas-profiles').hidden = usageStep === 2 ? usageConnection === 'server' : state?.usageMode === 'server';
-  const total = mode === 'both' ? 5 : 4;
-  const position = usageStep + (total === 5 && (usageStep === 3 || usageStep === 2 && usageConnection === 'nas') ? 1 : 0);
+  $('usage-next').hidden = false;
+  $('usage-next').disabled = busy || (stage === 'purpose' && !features.length);
+  $('usage-select-all').checked = features.length === 3;
+  $('usage-select-all').indeterminate = features.length > 0 && features.length < 3;
+  $('usage-next').textContent = ({welcome:'시작하기',server:'로그인','nas-account':login.otp.disabled ? '등록하고 로그인' : '인증하고 로그인',done:'시작'})[stage] || '다음';
+  $('usage-account-title').textContent = stage === 'server' ? '서버 업데이터 계정 연결' : 'NAS 계정 연결';
   const progress = $('usage-form').querySelector('.usage-progress');
-  progress.setAttribute('aria-valuemax', String(total));
+  const position = flow.indexOf(stage);
+  progress.setAttribute('aria-valuemax', String(flow.length));
   progress.setAttribute('aria-valuenow', String(position + 1));
   for (const [index, dot] of Array.from(progress.children).entries()) {
-    dot.hidden = index >= total;
+    dot.hidden = index >= flow.length;
     dot.className = index === position ? 'current' : index < position ? 'completed' : '';
   }
 }
 
 function placeUsageAccount(inSetup) {
   const profiles = $('nas-profiles');
+  $('login-form').prepend($('nas-name-label'), $('address-label'));
   const form = $('connection-card');
   if (inSetup) {
     $('usage-account-slot').append(profiles, form);
@@ -373,8 +431,7 @@ async function moveUsageStep(index) {
   const steps = $('usage-form').querySelectorAll('.usage-step');
   const from = steps[usageStep];
   const to = steps[index];
-  const direction = Math.sign(index - usageStep);
-  if (index === 2) placeUsageAccount(true);
+    if (index === 2) placeUsageAccount(true);
   to.hidden = false;
   from.inert = to.inert = true;
   usageMoving = true;
@@ -383,15 +440,15 @@ async function moveUsageStep(index) {
   drawConnectionForm();
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches && typeof to.animate === 'function') {
     const timing = { easing: 'cubic-bezier(.22, 1, .36, 1)' };
-    const leaving = from.animate([{ opacity: 1, transform: 'translateX(0)' },
-      { opacity: 0, transform: 'translateX(' + (-direction * 36) + 'px)' }], { ...timing, duration: 300, fill: 'forwards' });
-    const entering = to.animate([{ opacity: 0, transform: 'translateX(' + (direction * 36) + 'px)' },
-      { opacity: 1, transform: 'translateX(0)' }], { ...timing, duration: 450 });
+    const leaving = from.animate([{ opacity: 1, transform: 'translateY(0) scale(1)' },
+      { opacity: 0, transform: 'translateY(-10px) scale(.985)', filter: 'blur(4px)' }], { ...timing, duration: 300, fill: 'forwards' });
+    const entering = to.animate([{ opacity: 0, transform: 'translateY(18px) scale(.985)', filter: 'blur(6px)' },
+      { opacity: 1, transform: 'translateY(0) scale(1)', filter: 'blur(0)' }], { ...timing, duration: 550, delay: 260 });
     await Promise.allSettled([leaving.finished, entering.finished]);
     leaving.cancel();
   }
   from.hidden = true;
-  if (index !== 2 && from.classList.contains('usage-account')) placeUsageAccount(false);
+  if (index !== 2 && index !== 4 && from.classList.contains('usage-account')) placeUsageAccount(false);
   to.inert = false;
   usageMoving = false;
   drawUsage();
@@ -400,16 +457,10 @@ async function moveUsageStep(index) {
 
 async function advanceUsageAccount(next) {
   apply(next, false);
-  if (usageConnection === 'server' && elements('usage-choice').mode.value === 'both') {
+  if (usageConnection === 'server' && selectedUsageFeatures().includes('nas')) {
     apply(await api.serverUpdaterLogout(false), false);
-    usageConnection = 'nas';
-    drawUsage();
-    showPage();
-    $('usage-account-title').focus();
-    return;
-  }
-  await moveUsageStep(3);
-  usageConnection = undefined;
+    await goUsageStage('nas-address');
+  } else await goUsageStage('apps');
 }
 
 const deploymentLabels = {
@@ -1147,13 +1198,14 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let dismissedUpdate;
 let restartingUpdate = false;
 
+const noticeDock = createNoticeDock($('notice-dock'), reducedMotion);
 function nowNotice(element, detail, toggle) {
   let timers = [];
   let shown = false;
   let expanded = false;
   const clear = () => { timers.forEach(clearTimeout); timers = []; };
   const fit = () => {
-    element.style.height = expanded ? 60 + detail.getBoundingClientRect().height + 'px' : '60px';
+    element.style.height = expanded ? (element.id === 'music-nowbar' ? 0 : 60) + detail.getBoundingClientRect().height + 'px' : '60px';
   };
   const setExpanded = value => {
     expanded = value;
@@ -1161,17 +1213,19 @@ function nowNotice(element, detail, toggle) {
     toggle.setAttribute('aria-expanded', String(value));
     detail.inert = !value;
     fit();
+    noticeDock.refresh();
   };
   toggle.addEventListener('click', () => setExpanded(!expanded));
   const observer = new ResizeObserver(fit);
   observer.observe(detail);
-  return {
+  const controller = {
     show() {
       if (shown) return;
       shown = true;
       clear();
       element.hidden = false;
       element.style.height = '60px';
+      noticeDock.enter(element, element.id !== 'music-nowbar');
       if (reducedMotion.matches) {
         element.dataset.visible = element.dataset.expanded = '';
       } else {
@@ -1179,13 +1233,14 @@ function nowNotice(element, detail, toggle) {
           setTimeout(() => { element.dataset.expanded = ''; }, 550));
       }
     },
-    hide() {
+    hide(immediate = false) {
       if (!shown) return;
       shown = false;
+      noticeDock.leave(element);
       clear();
       setExpanded(false);
       delete element.dataset.expanded;
-      if (reducedMotion.matches) {
+      if (immediate || reducedMotion.matches) {
         delete element.dataset.visible;
         element.hidden = true;
       } else {
@@ -1194,6 +1249,7 @@ function nowNotice(element, detail, toggle) {
       }
     },
     collapse: () => setExpanded(false),
+    expand: () => setExpanded(true),
     fit,
     motionChanged() {
       clear();
@@ -1206,9 +1262,12 @@ function nowNotice(element, detail, toggle) {
       fit();
     }
   };
+  noticeDock.register(element, controller);
+  return controller;
 }
 
 const updateNotice = nowNotice(updateNowBar, $('update-notice-detail'), $('update-notice-toggle'));
+const musicNotice = nowNotice($('music-nowbar'), $('music-now-detail'), $('music-now-toggle'));
 new ResizeObserver(entries => {
   const height = entries[0].borderBoxSize?.[0]?.blockSize ?? updateNowBar.getBoundingClientRect().height;
   document.documentElement.style.setProperty('--update-notice-height', height + 'px');
@@ -1240,6 +1299,8 @@ reducedMotion.addEventListener('change', event => {
     hideLeavingUpdateBar();
     updateNotice.motionChanged();
     fileNotice.motionChanged();
+    musicNotice.motionChanged();
+    noticeDock.refresh();
     if (state) drawUpdate();
   }
 });
@@ -1374,6 +1435,17 @@ function apply(next, animate = true) {
   }
   const previous = state;
   state = next;
+  window.setSonacTheme(state.lightMode===true);
+  const standaloneMail=state.usageMode==='mail';
+  const features=enabledFeatures();
+  const nextMailIdentity=mailAvailable()?!features.includes('nas')?'standalone-mail':JSON.stringify([state.profile?.provider,state.profile?.url,state.profile?.user]):undefined;
+  const openStandaloneMail=nextMailIdentity!==mailIdentity&&standaloneMail;
+  mailUI.setStandalone(!state.connected,standaloneMail);
+  if(nextMailIdentity!==mailIdentity){mailIdentity=nextMailIdentity;mailOpen=standaloneMail;mailUI.reset();if(mailIdentity&&!standaloneMail)void mailUI.hydrate(mailIdentity);}
+  if(!previous||enabledFeatures(previous).includes('mail')!==features.includes('mail'))drawTiles();
+  $('server-mail').hidden=!features.includes('mail');
+  $('signin-mail').hidden=!features.includes('mail')||features.includes('nas');
+  $('signin-server').hidden=!features.includes('server');
   if (!previous && state.usageMode === 'both' && state.serverUpdaterAccount) {
     servicePage = 'server';
   }
@@ -1390,6 +1462,7 @@ function apply(next, animate = true) {
       $(kind + '-list').replaceChildren();
       drawMediaList(kind);
     }
+    clearMusicArtwork();
     players.video.subtitles = [];
     musicOpen = videoOpen = false;
     mediaPicker = undefined;
@@ -1417,6 +1490,7 @@ function apply(next, animate = true) {
     $(id).hidden = !state.connected;
   }
   showPage();
+  if(openStandaloneMail)void mailUI.open(mailIdentity);
   if (!state.serverUpdaterAccount && state.serverAuthError && state.serverAuthError !== previous?.serverAuthError) {
     notice('server-login-error', state.serverAuthError);
   }
@@ -1472,6 +1546,7 @@ function tile(label, type, action, glyph = type) {
 async function activate(id) {
   if (pageTransition) return;
   try {
+    if (id === 'mail') return navigate(()=>{mailOpen=true;musicOpen=videoOpen=false;showPage();void mailUI.open(mailIdentity);});
     if (id === 'dsm') return openBrowser('remote');
     if (Object.hasOwn(players, id)) return openMediaPlayer(id);
     if (id === 'server-update') {
@@ -1526,6 +1601,7 @@ function drawTiles() {
     panel.setAttribute('aria-labelledby', heading.id);
     const grid = make('div', '', 'tiles');
     for (const [id, label, glyph] of group.tiles) {
+      if(id==='mail'&&!enabledFeatures().includes('mail'))continue;
       const item = tile(label, id, () => activate(id), glyph);
       item.style.setProperty('--tile-delay', 100 + index++ * 55 + 'ms');
       grid.append(item);
@@ -1533,6 +1609,28 @@ function drawTiles() {
     panel.append(heading, grid);
     container.append(panel);
   }
+  drawMailBadge();
+}
+
+let appearanceLabelAnimations = [];
+function drawAppearanceControl() {
+  const toggle = $('settings-appearance');
+  toggle.setAttribute('aria-checked', String(!state.lightMode));
+  toggle.setAttribute('aria-label', '다크 모드');
+  const label = $('appearance-mode-text');
+  const text = state.lightMode ? '라이트 모드' : '다크 모드';
+  if (label.textContent === text) return;
+  for (const animation of appearanceLabelAnimations) animation.cancel();
+  label.parentElement.querySelector('.appearance-mode-previous')?.remove();
+  const previous = make('span', label.textContent, 'appearance-mode-previous');
+  previous.setAttribute('aria-hidden', 'true');
+  label.textContent = text;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  label.parentElement.append(previous);
+  const timing = { duration: 280, easing: 'cubic-bezier(.2,.7,.2,1)' };
+  const outgoing = previous.animate([{ transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(-100%)', opacity: 0 }], timing);
+  appearanceLabelAnimations = [outgoing, label.animate([{ transform: 'translateY(100%)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }], timing)];
+  outgoing.finished.then(() => previous.remove(), () => previous.remove());
 }
 
 function drawSettings() {
@@ -1546,6 +1644,7 @@ function drawSettings() {
   $('settings-version').textContent = state.versionLabel || '';
   $('settings-tray').checked = !!state.trayVisible;
   $('settings-launch').checked = !!state.launchAtLogin;
+  drawAppearanceControl();
   $('settings-skip-file-confirmations').checked = !!state.skipFileConfirmations;
   $('settings-skip-extract-confirmation').checked = !!state.skipExtractConfirmation;
   $('settings-extract-destination').value = state.extractInPlace ? 'here' : 'folder';
@@ -1597,8 +1696,10 @@ function browseButtons() {
   const noShare = browserPath === '/' && state.profile.provider === 'synology';
   $('up-button').disabled = browserPath === '/' || transferring;
   $('refresh-button').disabled = loadingFolder || transferring;
-  $('upload-button').hidden = browserMode !== 'remote' || !state.settings.remoteWrites;
-  $('upload-button').disabled = noShare || loadingFolder || transferring;
+  for (const id of ['upload-button', 'upload-folder-button']) {
+    $(id).hidden = browserMode !== 'remote' || !state.settings.remoteWrites;
+    $(id).disabled = noShare || loadingFolder || transferring;
+  }
   $('pick-button').hidden = browserMode !== 'picker';
   $('pick-button').disabled = noShare || loadingFolder || transferring;
   $('browser-remote').disabled = transferring;
@@ -2111,6 +2212,7 @@ function openEditor() {
 }
 
 document.body.dataset.platform = api.platform;
+$('video-back').append(icon('back'));
 $('sync-now').append(icon('sync', '#cbd8ef'));
 $('nas-edit').append(icon('pencil', '#cbd8ef'));
 $('update-now').append(icon('downloads', '#4ade80'));
@@ -2129,11 +2231,19 @@ for (const item of document.querySelectorAll('[data-close]')) {
   item.addEventListener('click', () => $(item.dataset.close).close());
 }
 const login = elements('login-form');
-for (const [index, glyph] of ['dsm', 'sync', 'grid'].entries()) {
+for (const [index, glyph] of ['dsm', 'sync', 'mail'].entries()) {
   $('usage-form').querySelectorAll('.usage-option-icon')[index].append(icon(glyph));
 }
+for (const [index, glyph] of ['dsm','video','audio','terminal','sparkles'].entries()) {
+  const item = make('span', '', 'usage-demo-tile');
+  item.style.setProperty('--k', index);
+  item.dataset.glyph = glyph;
+  item.append(icon(glyph));
+  document.querySelector('.usage-demo-apps').append(item);
+}
+for (const glyph of ['previous','play','next']) document.querySelector('.usage-demo-controls').append(icon(glyph));
 $('usage-edit').addEventListener('click', () => {
-  elements('usage-choice').mode.value = state.usageMode;
+  setSelectedUsageFeatures(enabledFeatures());
   editingUsage = true;
   const steps = $('usage-form').querySelectorAll('.usage-step');
   usageStep = 1;
@@ -2153,19 +2263,34 @@ $('usage-close').addEventListener('click', busy($('usage-close'), async () => {
   $('usage-edit').focus();
 }, error => notice('usage-error', error.message)));
 $('usage-prev').addEventListener('click', async () => {
-  await moveUsageStep(usageStep - 1);
-  usageConnection = undefined;
-  drawUsage();
+  const flow = usageFlow();
+  await goUsageStage(flow[Math.max(0, flow.indexOf(usageStage()) - 1)]);
+});
+$('usage-address-slot').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); $('usage-next').click(); }
 });
 $('usage-choice').addEventListener('change', drawUsage);
+$('usage-select-all').addEventListener('change', event => {
+  setSelectedUsageFeatures(event.target.checked?['nas','server','mail']:[]);
+  drawUsage();
+});
 $('usage-choice').addEventListener('submit', event => {
   event.preventDefault();
   $('usage-next').click();
 });
 $('usage-next').addEventListener('click', async () => {
   if ($('usage-next').disabled) return;
-  if (usageStep === 0) return moveUsageStep(1);
-  const mode = elements('usage-choice').mode.value;
+  const stage = usageStage();
+  if (stage === 'welcome') return goUsageStage('purpose');
+  if (stage === 'nas-address') {
+    if (![$('nas-name-label').querySelector('input'), $('address-label').querySelector('input')].every(input => input.reportValidity())) return;
+    return goUsageStage('nas-account');
+  }
+  if (stage === 'server') return $('server-login-form').requestSubmit();
+  if (stage === 'nas-account') return $('login-form').requestSubmit();
+  if (stage === 'apps') return goUsageStage('notice');
+  if (stage === 'notice') return goUsageStage('done');
+  const features = selectedUsageFeatures();
   usageSaving = true;
   drawUsage();
   notice('usage-error');
@@ -2174,15 +2299,14 @@ $('usage-next').addEventListener('click', async () => {
     if (preparing && editingUsage && state.aiEmail) {
       apply(await api.serverUpdaterLogout(false), false);
     }
-    const next = await api.setUsageMode(mode, preparing);
+    const next = await api.setUsageMode(features, preparing);
     if (preparing) {
-      usageConnection = mode === 'nas' ? 'nas' : 'server';
       usageSaving = false;
-      await moveUsageStep(2);
+      await goUsageStage(features.includes('server')?'server':features.includes('nas')?'nas-address':'done');
     } else {
       editingUsage = false;
       settingsOpen = false;
-      servicePage = mode === 'server' ? 'server' : undefined;
+      servicePage = features.includes('server')&&!features.includes('nas') ? 'server' : undefined;
       apply(next);
     }
   } catch (error) {
@@ -2200,7 +2324,7 @@ if (api.browserPreview === true) {
 }
 $('server-login-form').addEventListener('submit', async event => {
   event.preventDefault();
-  if (!state || state.serverUpdaterAccount || $('server-login-submit').disabled) return;
+  if (!state || (state.serverUpdaterAccount && usageStep !== 2) || $('server-login-submit').disabled) return;
   const { email, password, remember } = event.currentTarget.elements;
   const configuring = usageStep === 2 && usageConnection === 'server';
   const credentials = { email: email.value, password: password.value, remember: configuring || remember.checked };
@@ -2224,23 +2348,49 @@ $('server-login-form').addEventListener('submit', async event => {
   }
 });
 function drawMusicPanel() {
-  const panel = $('music-panel');
-  const toggle = $('music-toggle');
-  const visible = musicOpen && !$('home').hidden;
-  panel.inert = !visible;
-  panel.classList.toggle('is-open', visible);
-  document.body.classList.toggle('music-player-open', visible);
-  toggle.hidden = !state.connected;
-  toggle.setAttribute('aria-expanded', String(visible));
-  toggle.title = visible ? '음악 플레이어 접기' : '음악 플레이어 열기';
-  toggle.setAttribute('aria-label', toggle.title);
+  $('music-panel').inert = $('music-panel').hidden;
+  if (!$('music-panel').hidden) drainMusicMetadata();
+  syncMusicNotice();
+  noticeDock.refresh();
+}
+function syncMusicNotice() {
+  const job = players.audio.current;
+  const media = job && audioElements[job.slot];
+  if (!state?.connected) {
+    clearTimeout(musicIdleTimer);
+    musicIdleTimer = undefined;
+    musicIdleJob = undefined;
+    musicNoticeRemembered = musicNoticeExpired = false;
+    musicNotice.hide(true);
+    return;
+  }
+  if (job && job.id !== musicIdleJob) {
+    clearTimeout(musicIdleTimer);
+    musicIdleTimer = undefined;
+    musicIdleJob = job.id;
+    musicNoticeRemembered = true;
+    musicNoticeExpired = false;
+  }
+  if (media?.hasAttribute('src') && !media.paused && !media.ended) {
+    clearTimeout(musicIdleTimer);
+    musicIdleTimer = undefined;
+    musicNoticeExpired = false;
+  } else if (musicNoticeRemembered && !musicNoticeExpired && !musicIdleTimer) {
+    musicIdleTimer = setTimeout(() => {
+      musicIdleTimer = undefined;
+      musicNoticeExpired = true;
+      musicNotice.hide();
+    }, 3 * 60 * 1000);
+  }
+  if (musicNoticeRemembered && !musicNoticeExpired && $('music-panel').hidden) musicNotice.show();
+  else musicNotice.hide(true);
 }
 
 function showMediaPlayer(kind) {
   if (kind === 'audio') musicOpen = true;
   else videoOpen = true;
   showPage();
-  if (kind === 'audio' && !$('home').hidden) $('music-title').focus();
+  if (kind === 'audio' && !$('music-panel').hidden) $('music-title').focus();
   if (kind === 'video' && !$('video-page').hidden) $('video-title').focus();
 }
 
@@ -2298,10 +2448,11 @@ function drawMediaList(kind) {
       if (!entry.control) continue;
       const selected = entry === player.selected;
       entry.control.setAttribute('aria-pressed', String(selected));
-      if (selected) entry.control.closest('details').open = true;
+      entry.control.classList.toggle('current', selected);
     }
-    $('audio-prev').disabled = index < 1;
-    $('audio-next').disabled = index < 0 || index >= player.entries.length - 1;
+    $('audio-prev').disabled = !player.selected;
+    $('audio-next').disabled = !player.selected || player.entries.length < 2;
+    updateMusicLibraryState();
     return;
   }
   $('video-current').textContent = player.selected?.name || '영상을 선택하세요';
@@ -2351,6 +2502,7 @@ function drawVideoLibrary(player) {
 async function loadMediaFolder(kind, folder, fromSettings = false) {
   const player = players[kind];
   stopMedia(kind);
+  if (kind === 'audio') clearMusicArtwork();
   player.entries = [];
   $(kind + '-list').replaceChildren();
   drawMediaList(kind);
@@ -2544,53 +2696,174 @@ function trackName(entry) {
   return entry.name.replace(/\.[^.]+$/u, '');
 }
 
+let musicMetadataObserver;
+let musicMetadataActive = 0;
+const musicMetadataQueue = [];
+const musicMetadataPending = new Set();
+const musicArtworkUrls = new Set();
+const musicArtworkEntries = new Map();
+function cacheMusicMetadata(entry, metadata) {
+  if (!metadata || !Object.keys(metadata).length) return;
+  entry.metadata = { ...entry.metadata, ...Object.fromEntries(Object.entries(metadata).filter(([,value]) => value !== undefined)) };
+  metadata = entry.metadata;
+  if (metadata.cover && !entry.artworkUrl) {
+    entry.artworkUrl = URL.createObjectURL(new Blob([metadata.cover.bytes], {type:metadata.cover.type}));
+    musicArtworkUrls.add(entry.artworkUrl);
+    musicArtworkEntries.set(entry, entry.artworkUrl);
+    if (musicArtworkEntries.size > 64) {
+      const [oldEntry, oldUrl] = musicArtworkEntries.entries().next().value;
+      URL.revokeObjectURL(oldUrl); musicArtworkUrls.delete(oldUrl); musicArtworkEntries.delete(oldEntry);
+      delete oldEntry.artworkUrl; delete oldEntry.metadata;
+    }
+  }
+  for (const row of $('audio-list').children) {
+    if (row.dataset.musicPath !== entry.path && !(row.dataset.musicFolder === entry.folder && players.audio.entries.find(item => item.folder === entry.folder) === entry)) continue;
+    const img = row.querySelector('img');
+    if (img && entry.artworkUrl) { img.src = entry.artworkUrl; img.hidden = false; }
+    if (row.dataset.musicPath) {
+      row.querySelector('.music-list-meta strong').textContent = metadata.title || trackName(entry);
+      row.querySelector('.music-list-meta small').textContent = metadata.artist || '아티스트 정보 없음';
+      row.querySelector('.music-track-duration').textContent = musicTime(metadata.duration);
+    }
+  }
+}
+function drainMusicMetadata() {
+  while (musicMetadataActive < 2 && musicMetadataQueue.length && !$('music-panel').hidden) {
+    const entry = musicMetadataQueue.shift();
+    if (!players.audio.entries.includes(entry)) { musicMetadataPending.delete(entry); continue; }
+    musicMetadataActive++;
+    const profile = JSON.stringify([state.profile?.url, state.profile?.user]);
+    void api.musicMetadata(entry.folder || players.audio.folder, entry.path, entry.cover).then(metadata => {
+      if (JSON.stringify([state.profile?.url, state.profile?.user]) === profile && players.audio.entries.includes(entry)) cacheMusicMetadata(entry, metadata);
+    }).catch(() => {}).finally(() => {
+      musicMetadataActive--; musicMetadataPending.delete(entry); drainMusicMetadata();
+    });
+  }
+}
+function observeMusicMetadata(row, entry) {
+  if (entry.metadata || musicMetadataPending.has(entry)) return;
+  row.musicEntry = entry;
+  musicMetadataObserver.observe(row);
+}
+function clearMusicArtwork() {
+  musicMetadataObserver?.disconnect();
+  musicMetadataQueue.length = 0;
+  musicMetadataPending.clear();
+  for (const url of musicArtworkUrls) URL.revokeObjectURL(url);
+  musicArtworkUrls.clear();
+  musicArtworkEntries.clear();
+}
 function drawMusicLibrary(entries) {
+  musicMetadataObserver?.disconnect();
+  musicMetadataObserver = new IntersectionObserver(items => {
+    for (const item of items) {
+      if (!item.isIntersecting) continue;
+      const entry = item.target.musicEntry;
+      musicMetadataObserver.unobserve(item.target);
+      if (!entry || entry.metadata || musicMetadataPending.has(entry)) continue;
+      musicMetadataPending.add(entry); musicMetadataQueue.push(entry);
+    }
+    drainMusicMetadata();
+  }, {root:$('audio-list'),rootMargin:'100px'});
   const albums = new Map();
-  const list = $('audio-list');
-  list.replaceChildren();
   for (const entry of entries) {
     if (!albums.has(entry.folder)) albums.set(entry.folder, []);
     albums.get(entry.folder).push(entry);
   }
-  for (const album of albums.values()) {
-    const group = make('details', '', 'music-album');
-    group.open = albums.size <= 3;
-    const heading = make('summary');
-    heading.append(make('span', album[0].album || '선택한 폴더'), make('small', album.length + '곡'));
-    const tracks = make('ol');
-    album.forEach((entry, index) => {
-      const item = make('li');
-      const control = entry.control = button('', () => void playMedia('audio', entry), 'music-track');
-      const number = make('span', String(index + 1), 'music-track-number');
-      const title = entry.titleLabel = make('strong', trackName(entry));
-      const playing = make('span', '', 'music-equalizer');
-      playing.setAttribute('aria-hidden', 'true');
-      playing.append(make('i'), make('i'), make('i'));
-      entry.durationLabel = make('span', '', 'music-track-duration');
-      control.append(number, playing, title, entry.durationLabel);
-      item.append(control);
-      tracks.append(item);
-    });
-    group.append(heading, tracks);
-    list.append(group);
+  if (musicLibraryFolder && !albums.has(musicLibraryFolder)) musicLibraryFolder = null;
+  const list = $('audio-list');
+  const heading = $('music-library-heading');
+  list.replaceChildren();
+  heading.replaceChildren();
+  if (musicLibraryFolder) {
+    const back = button('', () => { musicLibraryFolder = null; drawMusicLibrary(players.audio.entries); }, 'music-library-back');
+    back.append(icon('chevron', '#cbd8ef'));
+    back.setAttribute('aria-label', '폴더 목록으로');
+    heading.append(back);
+  }
+  const album = musicLibraryFolder && albums.get(musicLibraryFolder);
+  heading.append(make('h2', album ? album[0].album || '선택한 폴더' : '폴더'), make('span', album ? album.length + '곡' : albums.size + '개'));
+  const image = entry => {
+    const artwork = make('span', '', 'music-list-art');
+    artwork.append(icon('audio', 'currentColor'));
+    const cover = make('img');
+    cover.alt = '';
+    cover.hidden = true;
+    cover.addEventListener('error', () => { cover.hidden = true; });
+    artwork.append(cover);
+    if (entry.artworkUrl) { cover.src = entry.artworkUrl; cover.hidden = false; }
+    return artwork;
+  };
+  if (!album) {
+    for (const [folder, tracks] of albums) {
+      const first = tracks[0];
+      const row = button('', () => { musicLibraryFolder = folder; drawMusicLibrary(players.audio.entries); }, 'music-folder-row');
+      row.dataset.musicFolder = folder;
+      const info = make('span', '', 'music-list-meta');
+      info.append(make('strong', first.album || '선택한 폴더'), make('small', tracks.length + '곡'));
+      const equalizer = make('span', '', 'music-equalizer');
+      equalizer.setAttribute('aria-hidden', 'true');
+      equalizer.append(make('i'), make('i'), make('i'));
+      row.append(image(first), info, equalizer, icon('chevron', 'currentColor'));
+      list.append(row);
+      observeMusicMetadata(row, first);
+    }
+  } else {
+    for (const entry of album) {
+      const row = entry.control = button('', () => void playMedia('audio', entry), 'music-track');
+      row.dataset.musicPath = entry.path;
+      const info = make('span', '', 'music-list-meta');
+      entry.titleLabel = make('strong', entry.metadata?.title || trackName(entry));
+      entry.artistLabel = make('small', entry.metadata?.artist || '아티스트 정보 없음');
+      info.append(entry.titleLabel, entry.artistLabel);
+      entry.durationLabel = make('span', musicTime(entry.metadata?.duration), 'music-track-duration');
+      const equalizer = make('span', '', 'music-equalizer');
+      equalizer.append(make('i'), make('i'), make('i'));
+      row.append(image(entry), info, equalizer, entry.durationLabel);
+      list.append(row);
+      observeMusicMetadata(row, entry);
+    }
+  }
+  if (!entries.length) list.append(make('p', '선택한 음악 폴더에 재생할 곡이 없습니다.', 'work-meta'));
+  list.classList.remove('music-list-enter');
+  void list.offsetWidth;
+  list.classList.add('music-list-enter');
+  updateMusicLibraryState();
+}
+function updateMusicLibraryState() {
+  const current = players.audio.selected;
+  for (const row of $('audio-list').children) {
+    const selected = row.dataset.musicPath ? row.dataset.musicPath === current?.path : row.dataset.musicFolder === current?.folder;
+    row.setAttribute('aria-pressed', String(selected));
+    row.classList.toggle('current', selected);
   }
 }
 
 function renderMusicTrack(job) {
-  const tags = job?.metadata;
+  const tags = job?.metadata || job?.entry.metadata;
+  if (job) cacheMusicMetadata(job.entry, tags || {});
   $('audio-current').textContent = job ? tags?.title || trackName(job.entry) : '곡을 선택하세요';
   $('music-track-detail').textContent = job
-    ? [tags?.artist, tags?.album || job.entry.album].filter(Boolean).join(' · ') : '재생할 곡을 골라 주세요';
+    ? tags?.artist || '아티스트 정보 없음' : '재생할 곡을 골라 주세요';
+  $('music-track-folder').textContent = job?.entry.album || '';
+  for (const id of ['music-mini-title', 'music-now-title']) $(id).textContent = $('audio-current').textContent;
+  for (const id of ['music-mini-artist', 'music-now-artist']) $(id).textContent = job ? tags?.artist || job.entry.album || '아티스트 정보 없음' : '';
   const cover = $('music-cover');
   cover.hidden = true;
   cover.removeAttribute('src');
   if (musicCoverUrl) URL.revokeObjectURL(musicCoverUrl);
   musicCoverUrl = undefined;
+  for (const id of ['music-mini-cover', 'music-now-cover']) { $(id).hidden = true; $(id).removeAttribute('src'); }
   if (tags?.cover) {
     musicCoverUrl = URL.createObjectURL(new Blob([tags.cover.bytes], { type: tags.cover.type }));
     cover.src = musicCoverUrl;
     cover.hidden = false;
+    for (const id of ['music-mini-cover', 'music-now-cover']) { $(id).src = musicCoverUrl; $(id).hidden = false; }
   }
+  $('music-art').classList.remove('music-cover-enter');
+  void $('music-art').offsetWidth;
+  $('music-art').classList.add('music-cover-enter');
+  updateMusicLike();
 }
 
 function drawMusicTransport() {
@@ -2616,7 +2889,23 @@ function drawMusicTransport() {
   seek.style.setProperty('--music-progress', (duration ? elapsed / duration * 100 : 0) + '%');
   $('music-elapsed').textContent = musicTime(Number(seek.value));
   $('music-duration').textContent = musicTime(duration);
-  $('music-toggle').classList.toggle('is-playing', playing);
+  for (const button of document.querySelectorAll('[data-music-action=play]')) {
+    if (button.dataset.glyph !== glyph) { button.replaceChildren(icon(glyph, 'currentColor')); button.dataset.glyph = glyph; }
+    button.disabled = !ready;
+    button.setAttribute('aria-label', playing ? '일시 정지' : '재생');
+  }
+  $('audio-next').disabled = !job || !nextMusicEntry();
+  $('audio-prev').disabled = !job;
+  for (const button of document.querySelectorAll('[data-music-action=previous], [data-music-action=next]')) button.disabled = !job || button.dataset.musicAction === 'next' && !nextMusicEntry();
+  $('music-now-seek').disabled = !duration;
+  $('music-now-seek').max = duration || 1;
+  if (!$('music-now-seek').matches(':active')) $('music-now-seek').value = elapsed;
+  $('music-now-seek').style.setProperty('--music-progress', (duration ? elapsed / duration * 100 : 0) + '%');
+  $('music-nowbar').style.setProperty('--notice-progress', duration ? elapsed / duration * 100 : 0);
+  $('music-now-elapsed').textContent = musicTime(elapsed);
+  $('music-now-duration').textContent = musicTime(duration);
+  $('music-nowbar').classList.toggle('is-playing', playing);
+  syncMusicNotice();
   $('music-panel').classList.toggle('is-playing', playing);
 }
 
@@ -2635,10 +2924,11 @@ function releaseMusic(job) {
 function stopMusic() {
   const player = players.audio;
   const { current, next } = player;
+  musicHistory.length = 0;
   player.current = player.next = player.selected = undefined;
   releaseMusic(current);
   releaseMusic(next);
-  renderMusicTrack();
+  showAudioLoading();
   drawMusicTransport();
 }
 
@@ -2666,7 +2956,7 @@ function warmNextMusic() {
   const player = players.audio;
   const { current } = player;
   if (!current || player.next) return;
-  const entry = player.entries[player.entries.indexOf(current.entry) + 1];
+  const entry = nextMusicEntry();
   if (!entry) return;
   const job = player.next = prepareMusic(entry, 1 - current.slot);
   void job.ready.catch(() => {
@@ -2688,7 +2978,7 @@ function showAudioLoading(message) {
   }
 }
 
-async function playMusic(entry, usePreload = true) {
+async function playMusic(entry, usePreload = true, rememberHistory = true) {
   const player = players.audio;
   if (usePreload && player.current?.entry === entry) {
     const media = audioElements[player.current.slot];
@@ -2698,6 +2988,7 @@ async function playMusic(entry, usePreload = true) {
     }
   }
   const previous = player.current;
+  if (rememberHistory && previous?.entry && previous.entry !== entry) { musicHistory.push(previous.entry); if (musicHistory.length > 200) musicHistory.shift(); }
   const warm = usePreload && player.next?.entry === entry ? player.next : undefined;
   if (!warm) releaseMusic(player.next);
   player.next = undefined;
@@ -2737,11 +3028,37 @@ async function playMusic(entry, usePreload = true) {
   }
 }
 
+function nextMusicEntry() {
+  const { selected } = players.audio;
+  const entries = players.audio.entries.filter(entry => entry.folder === selected?.folder);
+  if (!selected || !entries.length) return undefined;
+  if (musicShuffle && entries.length > 1) {
+    const candidates = entries.filter(entry => entry !== selected);
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+  const index = entries.indexOf(selected) + 1;
+  return entries[index] || (musicRepeat === 'all' ? entries[0] : undefined);
+}
+function finishMusicTrack() {
+  const job = players.audio.current;
+  if (musicRepeat === 'one' && job) {
+    const media = audioElements[job.slot];
+    media.currentTime = 0;
+    void media.play().catch(error => notice('audio-status', error.message, true));
+  } else moveMusic(1);
+}
 function moveMusic(offset) {
-  const { entries, selected } = players.audio;
-  if (!selected) return;
-  const entry = entries[entries.indexOf(selected) + offset];
-  if (entry) void playMedia('audio', entry);
+  const player = players.audio;
+  if (!player.selected) return;
+  const media = player.current && audioElements[player.current.slot];
+  if (offset < 0 && media?.currentTime > 3) { media.currentTime = 0; drawMusicTransport(); return; }
+  if (offset < 0) {
+    const previous = musicHistory.pop() || player.entries[player.entries.indexOf(player.selected) - 1];
+    if (previous && player.entries.includes(previous)) void playMusic(previous, true, false);
+    return;
+  }
+  const entry = player.next?.entry || nextMusicEntry();
+  if (entry) void playMusic(entry);
 }
 
 for (const kind of Object.keys(players)) {
@@ -2783,7 +3100,7 @@ for (const [slot, media] of audioElements.entries()) {
       if (event === 'play') warmNextMusic();
       if (event === 'waiting' || event === 'seeking') showAudioLoading('재생 위치를 불러오는 중…');
       if (['playing', 'seeked', 'ended', 'error'].includes(event)) showAudioLoading();
-      if (event === 'ended') moveMusic(1);
+      if (event === 'ended') finishMusicTrack();
       if (event === 'error') notice('audio-status', '이 파일의 형식이나 코덱을 재생할 수 없습니다.', true);
     });
   }
@@ -2808,22 +3125,79 @@ $('music-volume').addEventListener('input', event => {
   for (const media of audioElements) media.volume = Number(event.currentTarget.value) / 100;
 });
 drawMusicTransport();
-$('music-toggle').append(icon('audio', '#a9c6f8'));
-const musicIndicator = make('span', '', 'music-equalizer');
-musicIndicator.setAttribute('aria-hidden', 'true');
-musicIndicator.append(make('i'), make('i'), make('i'));
-$('music-toggle').append(musicIndicator);
-$('music-toggle').addEventListener('click', () => {
-  if (!musicOpen) return openMediaPlayer('audio');
-  musicOpen = false;
-  drawMusicPanel();
+$('music-back').replaceChildren(icon('chevron', '#cbd8ef'));
+$('music-back').addEventListener('click', () => { musicOpen = false; showPage(); $('groups').querySelector('.tile:has(.audio)')?.focus(); });
+$('music-library-open').addEventListener('click', () => { musicNotice.collapse(); openMediaPlayer('audio'); });
+$('music-stop').addEventListener('click', stopMusic);
+$('music-now-collapse').append(icon('chevron', 'currentColor'));
+$('music-now-collapse').addEventListener('click', () => musicNotice.collapse());
+$('music-now-toggle').addEventListener('keydown', event => {
+  if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); event.currentTarget.click(); }
 });
+for (const button of document.querySelectorAll('[data-music-action]')) {
+  const action = button.dataset.musicAction;
+  if (action !== 'play') button.append(icon(action === 'next' ? 'next' : 'previous', 'currentColor'));
+  button.addEventListener('click', () => $(action === 'play' ? 'music-play' : action === 'next' ? 'audio-next' : 'audio-prev').click());
+}
+for (const id of ['music-now-art-fallback', 'music-mini-fallback']) $(id).append(icon('audio', 'currentColor'));
+for (const id of ['music-mini-cover', 'music-now-cover']) $(id).addEventListener('error', () => { $(id).hidden = true; });
+$('music-now-seek').addEventListener('input', event => {
+  $('music-now-elapsed').textContent = musicTime(Number(event.target.value));
+  event.target.style.setProperty('--music-progress', (Number(event.target.value) / Number(event.target.max) * 100) + '%');
+});
+$('music-now-seek').addEventListener('change', event => {
+  const job = players.audio.current;
+  if (job) audioElements[job.slot].currentTime = Number(event.target.value);
+});
+function resetMusicPreload() {
+  releaseMusic(players.audio.next); players.audio.next = undefined;
+  if (players.audio.current) warmNextMusic();
+}
+for (const id of ['music-shuffle', 'music-now-shuffle']) {
+  $(id).append(icon('shuffle', 'currentColor'));
+  $(id).addEventListener('click', () => {
+    musicShuffle = !musicShuffle;
+    for (const button of [$('music-shuffle'), $('music-now-shuffle')]) button.setAttribute('aria-pressed', String(musicShuffle));
+    resetMusicPreload();
+    drawMusicTransport();
+  });
+}
+$('music-repeat').append(icon('repeat', 'currentColor'));
+$('music-repeat').addEventListener('click', () => {
+  musicRepeat = musicRepeat === 'off' ? 'all' : musicRepeat === 'all' ? 'one' : 'off';
+  const button = $('music-repeat');
+  const label = { off: '반복 끔', all: '전체 반복', one: '한 곡 반복' }[musicRepeat];
+  button.dataset.repeat = musicRepeat;
+  button.setAttribute('aria-pressed', String(musicRepeat !== 'off'));
+  button.setAttribute('aria-label', label);
+  button.title = label;
+  resetMusicPreload();
+  drawMusicTransport();
+});
+function musicLikeKey() {
+  return players.audio.selected && JSON.stringify([state?.profile?.url, state?.profile?.user, players.audio.selected.path]);
+}
+function musicLikes() {
+  try { const values = JSON.parse(localStorage.getItem('sonac-music-likes') || '[]'); return new Set(Array.isArray(values) ? values.filter(value => typeof value === 'string') : []); }
+  catch { return new Set(); }
+}
+function updateMusicLike() { $('music-like').setAttribute('aria-pressed', String(musicLikes().has(musicLikeKey()))); }
+$('music-like').append(icon('like', 'currentColor'));
+$('music-like').addEventListener('click', () => {
+  const key = musicLikeKey(); if (!key) return;
+  const values = musicLikes(); values.has(key) ? values.delete(key) : values.add(key);
+  try { localStorage.setItem('sonac-music-likes', JSON.stringify([...values].slice(-2000))); updateMusicLike(); }
+  catch { toast('좋아요를 저장하지 못했습니다.'); }
+});
+new MutationObserver(() => {
+  $('music-now-status').textContent = $('audio-status').textContent;
+  $('music-now-status').hidden = $('audio-status').hidden;
+  $('music-now-status').classList.toggle('bad', $('audio-status').classList.contains('bad'));
+}).observe($('audio-status'), {childList:true,subtree:true,attributes:true,attributeFilter:['hidden','class']});
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || event.defaultPrevented || !musicOpen || $('home').hidden || document.querySelector('dialog[open]')) return;
-  event.preventDefault();
-  musicOpen = false;
-  drawMusicPanel();
-  $('music-toggle').focus();
+  if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+  if ($('music-nowbar').hasAttribute('data-details-open')) { event.preventDefault(); musicNotice.collapse(); }
+  else if (!$('music-panel').hidden) { event.preventDefault(); musicOpen = false; showPage(); }
 });
 $('audio-prev').addEventListener('click', () => moveMusic(-1));
 $('audio-next').addEventListener('click', () => moveMusic(1));
@@ -3104,7 +3478,7 @@ $('ai-form').addEventListener('submit', async event => {
   }
 });
 for (const [id, feature, label, glyph] of [
-  ['server-terminal', 'terminal', '터미널', 'terminal'], ['server-ai', 'ai-assistant', 'AI', 'sparkles']
+  ['server-terminal', 'terminal', '터미널', 'terminal'], ['server-ai', 'ai-assistant', 'AI', 'sparkles'], ['server-mail','mail','메일','mail']
 ]) {
   const shortcut = tile(label, feature, () => activate(feature), glyph);
   shortcut.id = id;
@@ -3319,7 +3693,7 @@ for (const field of [login.url, login.user, login.pin, login.password]) field.ad
 login.remember.addEventListener('change', savedLoginHint);
 $('login-form').addEventListener('submit', async event => {
   event.preventDefault();
-  if (!state || state.connected || $('login-form').hidden || $('login-form').inert || $('login-button').disabled) return;
+  if (!state || (state.connected && usageStep !== 2) || $('login-form').hidden || $('login-form').inert || $('login-button').disabled) return;
   const form = elements('login-form');
   const configuring = usageStep === 2 && usageConnection === 'nas';
   let focus;
@@ -3377,13 +3751,20 @@ function closeSettings() {
   settingsOpen = false;
   showPage();
   if (settingsTrigger?.getClientRects().length) settingsTrigger.focus();
-  else $('signin-settings').focus();
+  else $(state.usageMode==='mail'?'mail-back':'signin-settings').focus();
   settingsTrigger = undefined;
 }
 const uninstallMac = $('uninstall-mac');
 uninstallMac.addEventListener('click', busy(uninstallMac, () => api.uninstallMac(), error => toast(error.message)));
 $('settings-back').addEventListener('click', () => navigate(closeSettings));
 const reportSettings = error => notice('account-error', error.message, true);
+$('settings-appearance').addEventListener('click',busy($('settings-appearance'),async()=>{
+  apply(await api.setPreference('lightMode',!state.lightMode));
+  const toggle = $('settings-appearance');
+  toggle.classList.remove('pulse');
+  void toggle.offsetWidth;
+  toggle.classList.add('pulse');
+},error=>{drawSettings();reportSettings(error);}));
 for (const [id, name] of [['settings-tray', 'trayVisible'], ['settings-launch', 'launchAtLogin'],
   ['settings-auto-sync', 'automaticSync'], ['settings-skip-file-confirmations', 'skipFileConfirmations'], ['settings-skip-extract-confirmation', 'skipExtractConfirmation'], ['account-writes', 'remoteWrites']]) {
   const control = $(id);
@@ -3396,7 +3777,7 @@ for (const [id, name] of [['settings-tray', 'trayVisible'], ['settings-launch', 
 $('settings-extract-destination').addEventListener('change', busy($('settings-extract-destination'), async () => {
   apply(await api.setPreference('extractInPlace', $('settings-extract-destination').value === 'here'));
 }, error => { drawSettings(); reportSettings(error); }));
-for (const [id, action] of [['account-switch', () => api.switchNas()], ['logout-button', () => api.logout()]]) {
+for (const [id, action] of [['account-switch', () => api.switchNas()], ['logout-button', async () => { if(await mailUI.confirmNasLogout()) return api.logout(); }]]) {
   $(id).addEventListener('click', busy($(id), action, error => {
     if (settingsOpen) reportSettings(error);
     else toast(error.message);
@@ -3718,14 +4099,15 @@ $('pick-button').addEventListener('click', () => navigate(() => {
   elements(pickerDialog === 'area-dialog' ? 'area-form' : 'settings-form').remote.value = browserPath;
   leaveBrowser();
 }));
-function uploadNasFiles(folder, files, retryId) {
+function uploadNasFiles(folder, files, retryId, pickFolder = false) {
   if (transferring || loadingFolder) return;
   uploadRetry = undefined;
   void transfer(async () => {
-    const result = await (files ? api.uploadDropped(folder, files) : api.upload(folder, undefined, retryId));
+    const result = await (files ? api.uploadDropped(folder, files) : api.upload(folder, undefined, retryId, pickFolder));
     if (!result) return;
     uploadRetry = result.retryId ? () => uploadNasFiles(folder, undefined, result.retryId) : undefined;
     return { failed: !!result.errors.length, message: `업로드 ${result.uploaded}개` +
+      (result.folders ? ` · 폴더 ${result.folders}개` : '') +
       (result.skipped ? ` · 건너뛰기 ${result.skipped}개` : '') +
       (result.errors.length ? ` · 실패 ${result.errors.length}개 · 눌러서 상세 보기` : ''), details: result.errors };
   }, undefined, 'upload').then(async result => {
@@ -3733,6 +4115,7 @@ function uploadNasFiles(folder, files, retryId) {
   });
 }
 $('upload-button').addEventListener('click', () => uploadNasFiles(browserPath));
+$('upload-folder-button').addEventListener('click', () => uploadNasFiles(browserPath, undefined, undefined, true));
 
 document.addEventListener('keydown', event => {
   if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey ||
@@ -4059,7 +4442,7 @@ $('transfer-retry').addEventListener('click', () => {
   retry();
 });
 $('transfer-close').addEventListener('click', hideFileTransfer);
-for (const [element, controller] of [[fileTransferBar, fileNotice], [updateNowBar, updateNotice]]) {
+for (const [element, controller] of [[fileTransferBar, fileNotice], [updateNowBar, updateNotice], [$('music-nowbar'), musicNotice]]) {
   document.addEventListener('click', event => {
     if (!element.contains(event.target)) controller.collapse();
   });
@@ -4115,6 +4498,8 @@ api.onTransfer(info => {
 drawTiles();
 const [serverId, serverLabel, serverGlyph] = serverTile;
 $('signin-services').append(tile(serverLabel, serverId, () => activate(serverId), serverGlyph));
+$('signin-services').lastElementChild.id='signin-server';
+const signinMail=tile('메일','mail',()=>activate('mail'),'mail');signinMail.id='signin-mail';$('signin-services').append(signinMail);
 initWorkspace();
 api.onState(apply);
 api.state().then(apply).catch(error => {

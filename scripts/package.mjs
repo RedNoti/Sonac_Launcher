@@ -8,8 +8,10 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import * as asar from '@electron/asar';
 import { flipFuses, FuseVersion, FuseV1Options } from '@electron/fuses';
+import { writeInstallerUI } from './windows-installer-ui.mjs';
 import { writeExecutableIcon, writeMsiSource, writeShortcutProperties, writeUninstallAction } from './windows-msi.mjs';
 import { macSigningConfiguration, signMacBundle, notarizeMacImage } from './mac-sign.mjs';
+import { createMacImage } from './mac-dmg.mjs';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -107,6 +109,36 @@ async function publicFirebaseConfig() {
   };
 }
 
+// Preserve npm's nested dependency layout for the mail clients and MIME parser.
+async function stageMailDependencies(source) {
+  const copied = new Set();
+  async function copy(name, parent = root, optional = false) {
+    let directory = parent;
+    let packageDirectory;
+    while (true) {
+      const candidate = path.join(directory, 'node_modules', name);
+      try { await fs.access(path.join(candidate, 'package.json')); packageDirectory = candidate; break; }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const next = path.dirname(directory);
+      if (next === directory) break;
+      directory = next;
+    }
+    if (!packageDirectory) {
+      if (optional) return;
+      throw new Error('메일 의존성을 찾을 수 없습니다: ' + name);
+    }
+    if (copied.has(packageDirectory)) return;
+    copied.add(packageDirectory);
+    const relative = path.relative(root, packageDirectory);
+    if (!relative.startsWith('node_modules' + path.sep)) throw new Error('외부 메일 의존성 경로: ' + name);
+    await fs.cp(packageDirectory, path.join(source, relative), { recursive: true });
+    const config = JSON.parse(await fs.readFile(path.join(packageDirectory, 'package.json'), 'utf8'));
+    for (const dependency of Object.keys(config.dependencies || {})) await copy(dependency, packageDirectory);
+    for (const dependency of Object.keys(config.optionalDependencies || {})) await copy(dependency, packageDirectory, true);
+  }
+  for (const name of ['imapflow', 'mailparser', 'nodemailer']) await copy(name);
+}
+
 async function applicationArchive(key, updateRepository) {
   const source = path.join(work, 'source');
   await fs.mkdir(path.join(source, 'node_modules'), { recursive: true });
@@ -118,6 +150,7 @@ async function applicationArchive(key, updateRepository) {
     'cfb', 'adler-32', 'crc-32', 'debug', 'ms', 'file-type', 'strtok3', 'token-types', 'ieee754', 'uint8array-extras', 'media-typer', 'win-guid']) {
     await fs.cp(path.join(root, 'node_modules', name), path.join(source, 'node_modules', name), { recursive: true });
   }
+  await stageMailDependencies(source);
   const vendor = path.join(source, 'node_modules');
   await fs.mkdir(path.join(vendor, 'firebase'), { recursive: true });
   for (const name of ['package.json', 'app', 'auth']) {
@@ -220,7 +253,9 @@ async function packageMac(extracted, archive, output) {
   await signMacBundle(bundle, work, arch, signing, command);
   command('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle]);
   await fs.symlink('/Applications', path.join(stage, 'Applications'));
-  command('/usr/bin/hdiutil', ['create', '-ov', '-volname', appName, '-srcfolder', stage, '-format', 'UDZO', output]);
+  await createMacImage({ stage, work, output, appName,
+    background: path.join(root, 'assets', 'dmg-background.png'),
+    icon: path.join(resources, 'SonacLauncher.icns'), command });
   notarizeMacImage(output, signing, command);
   command('/usr/bin/hdiutil', ['verify', output]);
 }
@@ -228,6 +263,7 @@ async function packageMac(extracted, archive, output) {
 async function packageWindows(extracted, archive, output) {
   const resources = path.join(extracted, 'resources');
   await fs.copyFile(archive, path.join(resources, 'app.asar'));
+  await fs.copyFile(path.join(root,'scripts','windows-shortcut.ps1'),path.join(resources,'windows-shortcut.ps1'));
   await fs.writeFile(path.join(resources, 'sonac-release.txt'), updateChannel + version + '\n');
   await stageTerminal(resources);
   await fs.rm(path.join(resources, 'default_app.asar'), { force: true });
@@ -245,7 +281,8 @@ async function packageWindows(extracted, archive, output) {
   // wixl schedules the action but cannot emit a directory-based executable action.
   const uninstallAction = path.join(work, 'CustomAction.idt');
   await writeUninstallAction(uninstallAction);
-  command(process.env.MSIBUILD || 'msibuild', [output, '-i', shortcutProperties, '-i', uninstallAction]);
+  const installerUI = await writeInstallerUI(work);
+  command(process.env.MSIBUILD || 'msibuild', [output, ...installerUI.flatMap(file=>['-i',file]), '-i', shortcutProperties, '-i', uninstallAction]);
 }
 
 async function retainLatestInstaller() {
@@ -257,7 +294,10 @@ async function retainLatestInstaller() {
     .map(entry => entry.name)
     .sort((first, second) => compareVersions(versionFromFilename(second), versionFromFilename(first)));
   const [latest, ...previous] = installers;
-  for (const filename of previous) await fs.rm(path.join(dist, filename), { force: true });
+  for (const filename of previous) {
+    await fs.rm(path.join(dist, filename), { force: true });
+    if (target === 'mac') await fs.rm(path.join(dist, filename.replace(/\.dmg$/u, '.zip')), { force: true });
+  }
   if (target === 'win' && latest === installerName) {
     const legacy = /^sonac_launcher-\d+\.\d+\.\d+-win-x64-setup\.exe$/u;
     for (const entry of await fs.readdir(dist, { withFileTypes: true })) {
@@ -298,6 +338,10 @@ try {
   else await packageWindows(extracted, archive, output);
   const installer = path.join(dist, installerName);
   await fs.rename(output, installer);
+  if (target === 'mac') {
+    const zip = installer.replace(/\.dmg$/u, '.zip');
+    command('/usr/bin/ditto', ['-c', '-k', '--rsrc', '--sequesterRsrc', installer, zip]);
+  }
   const latest = await retainLatestInstaller();
   if (updateTarget && latest === installer) {
     if (key) await publishUpdate(installer, key, staging);

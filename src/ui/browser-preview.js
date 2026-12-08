@@ -32,7 +32,12 @@
     browserPreview: true,
     platform: /Mac/u.test(navigator.platform) ? 'darwin' : 'win32',
     state: async () => session,
-    setUsageMode: async (usageMode, preparing) => preparing ? session : setSession({ usageMode }),
+    setUsageMode: async (selection, preparing) => {
+      if(preparing)return session;
+      if(!Array.isArray(selection))return setSession({usageMode:selection});
+      const usageMode=selection.includes('nas')?selection.includes('server')?'both':'nas':selection.includes('server')?'server':'mail';
+      return setSession({usageMode,usageFeatures:selection});
+    },
     setPreference: async (name, enabled) => name === 'automaticSync'
       ? setSession({ settings: { ...session.settings, automatic: enabled } }) : setSession({ [name]: enabled }),
     remoteWrites: async enabled => setSession({ settings: { ...session.settings, remoteWrites: enabled } }),
@@ -42,11 +47,12 @@
     onAiPhase() {},
     serverUpdaterLogin: async () => setSession({ aiEmail: account.email, serverUpdaterAccount: session.usageMode === 'nas' ? null : account }),
     serverUpdaterLogout: async () => setSession({ aiEmail: undefined, serverUpdaterAccount: null }),
-    login: async () => setSession({ connected: true, settings, aiUsage }),
+    login: async input => setSession({profile:{...profile,name:input?.name||profile.name,url:input?.url||profile.url,user:input?.user||profile.user},connected:true,settings,aiUsage}),
     logout: disconnect,
     switchNas: disconnect,
     list: async folder => files[folder] ?? [],
     listLocal: async folder => ({ root: '미리보기', entries: files[folder] ?? [] }),
-    aiHistory: async () => []
+    aiHistory: async () => [],
+    mailState: async () => ({accounts:[],messages:[],folders:[]})
   }, { get: (bridge, name) => bridge[name] ?? unavailable });
 })();
