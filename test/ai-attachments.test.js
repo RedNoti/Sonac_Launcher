@@ -43,8 +43,8 @@ test('HWP attachments extract compressed paragraph records', () => {
 test('attachment extraction rejects binaries and labels omitted text', () => {
   assert.throws(() => extractAttachment('image.png', Buffer.from('text')), /문서/u);
   assert.throws(() => extractAttachment('file.js', Buffer.from([0, 1, 4])), /바이너리/u);
-  const entry = extractAttachment('app.ts', Buffer.from('let value = 1;\n'.repeat(3000)));
-  assert.equal(entry.text.length, 12000);
+  const entry = extractAttachment('app.ts', Buffer.from('let value = 1;\n'.repeat(6000)));
+  assert.equal(entry.text.length, 48000);
   assert.equal(entry.truncated, true);
   assert.match(withAttachments({ content: '설명해 줘', attachments: [entry] }), /"file":"app\.ts"/u);
 });

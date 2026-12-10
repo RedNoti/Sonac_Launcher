@@ -1038,6 +1038,7 @@ function aiFileCard(file, onRemove) {
   const meta = make('span', '', 'ai-file-meta');
   meta.append(make('strong', file.name));
   if (file.truncated) meta.append(make('small', '일부 첨부됨'));
+  if (file.editable === false) meta.append(make('small', '읽기 전용'));
   item.title = file.name;
   item.append(make('span', extension, 'ai-file-extension'), meta);
   if (onRemove) {
@@ -1060,9 +1061,10 @@ function drawAiAttachments() {
   container.hidden = !files.length;
 }
 
-function aiMessage(role, content, attachments, streaming = false) {
+function aiMessage(role, content, attachments, streaming = false, generated = [], warnings = []) {
   const message = make('article', '', 'ai-message ' + role);
-  const text = make('p', content, streaming ? 'ai-streaming' : '');
+  const visible = streaming ? content.split('```sonac-file-edits')[0] : content;
+  const text = make('p', visible, streaming ? 'ai-streaming' : '');
   if (role === 'user') {
     if (attachments?.length) {
       const files = make('div', '', 'ai-message-files');
@@ -1076,6 +1078,20 @@ function aiMessage(role, content, attachments, streaming = false) {
   avatar.append(icon('sparkles'));
   const body = make('div', '', 'ai-answer');
   body.append(text);
+  const chatId = activeAiChat?.id;
+  for (const file of generated) {
+    const save = button('', async () => {
+      save.disabled = true;
+      try {
+        const name = await api.aiSaveFile(chatId, file.id);
+        if (name) toast(name + ' 저장 완료');
+      } catch (error) { toast(error.message); }
+      finally { save.disabled = false; }
+    }, 'ai-generated-file');
+    save.append(icon('downloads'), make('strong', file.name), make('small', file.changes + '개 수정 · 수정본 저장'));
+    body.append(save);
+  }
+  for (const warning of warnings) body.append(make('p', warning, 'ai-file-warning'));
   if (streaming) {
     const loading = make('span', '', 'ai-writing-dots');
     loading.setAttribute('aria-hidden', 'true');
@@ -1111,7 +1127,7 @@ function drawAiChat(resetScroll = false) {
   $('ai-welcome').hidden = !empty;
   $('ai-suggestions').hidden = !empty;
   $('ai-home').classList.toggle('ai-empty', empty);
-  feed.replaceChildren(...messages.map(({ role, content, attachments }) => aiMessage(role, content, attachments)));
+  feed.replaceChildren(...messages.map(({ role, content, attachments, files, warnings }) => aiMessage(role, content, attachments, false, files, warnings)));
   if (pending) feed.append(aiMessage('assistant', aiRequest.answer, undefined, true));
   feed.scrollTop = follow ? feed.scrollHeight : previousScroll;
   drawAiRequestStatus();
@@ -3455,7 +3471,7 @@ $('ai-form').addEventListener('submit', async event => {
   try {
     const answer = await api.aiChat(request.id, chat.id, content, $('ai-effort').value, attachments);
     if (aiRequest !== request) return;
-    if (answer) chat.messages.push({ role: 'assistant', content: answer });
+    if (answer) chat.messages.push(typeof answer === 'string' ? { role: 'assistant', content: answer } : { role: 'assistant', ...answer });
     else if (request.cancelledWhileQueued) {
       chat.draftFiles = attachments;
       if (activeAiChat === chat && !input.value) input.value = content;

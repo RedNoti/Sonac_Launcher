@@ -182,3 +182,24 @@ test('EXAONE reports a stalled stream and preserves the reason for explicit canc
   controller.abort();
   await assert.rejects(cancelled, error => error === controller.signal.reason);
 });
+
+test('attachment chats forward a larger generation budget and reject a truncated edit response', async t => {
+  t.mock.method(undici, 'fetch', async (_url, options) => {
+    assert.equal(JSON.parse(options.body).max_tokens, 16384);
+    return new Response('data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\ndata: [DONE]\n', { headers: { 'content-type': 'text/event-stream' } });
+  });
+  await assert.rejects(queuedChat(() => 'fixture-key', messages, 'max', new AbortController().signal, () => {}, () => {},
+    { onPhase() {}, maxTokens: 16384 }), /생성 한도/u);
+});
+
+test('relay errors identify server credentials, rejected inputs and delayed SSE failures without exposing raw detail', async t => {
+  for (const [status, code, expected] of [[503, 'UPSTREAM_AUTH', /서버.*API 키/u], [422, 'UPSTREAM_INPUT', /첨부 파일/u]]) {
+    t.mock.method(undici, 'fetch', async () => Response.json({ error: { code, message: 'private secret' } }, { status }));
+    await assert.rejects(chat(relayEndpoint('https://relay.example.test', 'fixture'), messages, 'low', new AbortController().signal,
+      () => {}, () => {}), expected);
+  }
+  t.mock.method(undici, 'fetch', async () => new Response(': keepalive\n\ndata: {"error":{"code":"UPSTREAM_AUTH","message":"private secret"}}\n\n',
+    { headers: { 'content-type': 'text/event-stream' } }));
+  await assert.rejects(chat(relayEndpoint('https://relay.example.test'), messages, 'low', new AbortController().signal,
+    () => {}, () => {}), /서버.*API 키/u);
+});

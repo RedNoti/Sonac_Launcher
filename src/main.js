@@ -17,7 +17,8 @@ const { origin, createPreview, clearPreview, compatibleVideo, serve } = require(
 const { createUpdater, windowsInstallNotice } = require('./updates/updater');
 const { signInWithEmail, refreshLauncherSession } = require('./auth/launcher-auth');
 const exaone = require('./ai/exaone');
-const { extractAttachment, withAttachments, fileLimit, textLimit, attachmentLimit } = require('./ai/ai-attachments');
+const { withAttachments, fileLimit, textLimit, attachmentLimit } = require('./ai/ai-attachments');
+const aiFiles = require('./ai/ai-file-edits');
 const { scanMediaFolders, musicTags, musicStreamTags, coverFile, readArtwork } = require('./media/music-library');
 const reports = require('./server/server-reports');
 const deployment = require('./server/server-deployment');
@@ -1278,6 +1279,16 @@ async function deployRelease(project, assetId) {
   const log = message => deployment.appendLog(runtime, '\n[런처] ' + message + '\n');
   try {
     const token = await serverGitHubToken(session);
+    const accepted = await deployment.confirmRepositorySource(releaseFileUrl(file.url), signal, token, details => {
+      showWindow();
+      return showPrompt(details);
+    });
+    signal.throwIfAborted();
+    if (!accepted) {
+      runtime.phase = runtime.child ? 'running' : previous ? 'stopped' : 'new';
+      log('공개 프로젝트 배포를 취소했습니다.');
+      return;
+    }
     const assets = await deployment.releaseAssets(releaseFileUrl(file.url), signal, token);
     const asset = assets.find(item => item.id === assetId);
     if (!asset) throw new Error('릴리스가 바뀌었습니다. 배포 파일을 다시 선택하세요.');
@@ -1778,6 +1789,10 @@ function registerHandlers() {
     }
   });
   let choosingAiFiles = false;
+  const aiFilesDirectory = account => {
+    if (!account.chatHistory?.filename) throw new Error('AI 대화를 먼저 불러오세요.');
+    return path.join(path.dirname(account.chatHistory.filename), 'files', path.basename(account.chatHistory.filename, '.json'));
+  };
   bind('aiPickFiles', async dropped => {
     const account = needAiAccount();
     if (choosingAiFiles) return { files: [], errors: [] };
@@ -1806,7 +1821,7 @@ function registerHandlers() {
               if (!bytesRead) break;
               offset += bytesRead;
             }
-            files.push(extractAttachment(name, buffer.subarray(0, offset)));
+            files.push(await aiFiles.captureAttachment(aiFilesDirectory(account), name, buffer.subarray(0, offset)));
           } finally {
             await handle.close();
           }
@@ -1819,6 +1834,24 @@ function registerHandlers() {
     } finally {
       choosingAiFiles = false;
     }
+  });
+  bind('aiSaveFile', async (chatId, fileId) => {
+    const account = needAiAccount();
+    const chat = account.chatHistory?.chats?.find(item => item.id === chatId);
+    const file = chat?.messages?.flatMap(item => item.files || []).find(item => item.id === fileId);
+    if (!file) throw new Error('이 대화의 수정본을 찾을 수 없습니다.');
+    const directory = aiFilesDirectory(account);
+    const result = await dialog.showSaveDialog(window, { title: 'AI 수정본 저장',
+      defaultPath: path.join(app.getPath('downloads'), path.basename(file.name)) });
+    if (result.canceled || !result.filePath) return null;
+    if (needAiAccount() !== account) throw new Error('AI 채팅에 다시 로그인하세요.');
+    const { bytes } = await aiFiles.readAttachment(directory, fileId);
+    try { await fs.writeFile(result.filePath, bytes, { flag: 'wx', mode: 0o600 }); }
+    catch (error) {
+      if (error.code === 'EEXIST') throw new Error('원본 보존을 위해 기존 파일에 덮어쓰지 않습니다. 다른 이름으로 저장하세요.');
+      throw error;
+    }
+    return path.basename(result.filePath);
   });
   bind('aiChat', async (requestId, chatId, content, effort, attachments = []) => {
     const account = needAiAccount();
@@ -1847,11 +1880,22 @@ function registerHandlers() {
       if (!chats) throw new Error('저장된 대화를 먼저 불러오세요.');
       const index = chats.findIndex(chat => chat.id === chatId);
       const previous = chats[index];
+      const directory = aiFilesDirectory(account);
+      const canonical = [];
+      for (const file of attachments) {
+        if (!file.id) throw new Error('수정 기능을 사용하려면 파일을 다시 첨부하세요.');
+        canonical.push((await aiFiles.readAttachment(directory, file.id)).descriptor);
+      }
       const message = { role: 'user', content: content.trim(),
-        ...(attachments.length ? { attachments: attachments.map(({ name, text }) => ({ name, text })) } : {}) };
-      const context = [...(previous?.messages.slice(-30) ?? []), message]
+        ...(canonical.length ? { attachments: canonical } : {}) };
+      const turns = [...(previous?.messages.slice(-30) ?? []), message];
+      const allowedIds = new Set(turns.flatMap(turn => [...(turn.attachments || []), ...(turn.files || [])]).map(file => file.id).filter(Boolean));
+      const context = turns
         .map(turn => ({ role: turn.role, content: withAttachments(turn) }));
-      while (context.reduce((length, turn) => length + turn.content.length, 0) > 180000) context.splice(0, 2);
+      const contextLimit = 180000 - (allowedIds.size ? aiFiles.editingPrompt.length : 0);
+      while (context.length > 1 && context.reduce((length, turn) => length + turn.content.length, 0) > contextLimit) context.splice(0, 2);
+      if (context[0]?.content.length > contextLimit) throw new Error('첨부 내용을 한 번에 보낼 수 없습니다. 파일 수나 내용을 줄여 다시 보내세요.');
+      if (allowedIds.size) context.unshift({ role: 'system', content: aiFiles.editingPrompt });
       let partial = '';
       const result = await exaone.queuedChat(aiConnection, context, effort, controller.signal, text => {
         partial += text;
@@ -1862,18 +1906,23 @@ function registerHandlers() {
         if ((current || serverSession) !== account || !serverSession) return;
         account.rateLimit = rateLimit;
         publish();
-      }, { retryAt: account.rateLimit?.retryAt, onPhase: sendPhase }).catch(error => {
+      }, { retryAt: account.rateLimit?.retryAt, onPhase: sendPhase, maxTokens: allowedIds.size ? 16384 : 4096 }).catch(error => {
         if (!controller.signal.aborted) throw error;
         return { answer: partial, tokens: undefined };
       });
       if (!result.answer.trim()) return null;
+      if ((current || serverSession) !== account || !serverSession || quitting) return null;
+      const response = controller.signal.aborted ? { answer: result.answer.split('```sonac-file-edits')[0].trim(), files: [], warnings: [] }
+        : await aiFiles.buildEditedFiles(directory, result.answer, allowedIds);
+      response.content = response.answer;
+      delete response.answer;
       if (!quitting && (current || serverSession) === account && !!serverSession) {
         sendPhase('saving');
         const chat = {
           ...previous,
           id: chatId,
           title: previous?.title ?? (message.content || message.attachments?.[0]?.name || '새 대화').replace(/\s+/gu, ' ').slice(0, 45),
-          messages: [...(previous?.messages ?? []), message, { role: 'assistant', content: result.answer }]
+          messages: [...(previous?.messages ?? []), message, { role: 'assistant', ...response }]
         };
         const next = chats.slice();
         if (index < 0) next.unshift(chat);
@@ -1884,7 +1933,7 @@ function registerHandlers() {
         account.tokens = result.tokens;
         publish();
       }
-      return (current || serverSession) === account && !!serverSession ? result.answer : null;
+      return (current || serverSession) === account && !!serverSession ? response : null;
     } finally {
       aiChatJob = undefined;
     }

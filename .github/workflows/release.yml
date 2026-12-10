@@ -1,0 +1,78 @@
+name: Release launcher
+on:
+  push:
+    tags: ['a*']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: launcher-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  windows-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: node --test test/update-manifest.test.js
+  build:
+    needs: windows-check
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      SONAC_RELEASE_CHANNEL: a
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: node --test test/update-manifest.test.js
+      - name: Restore existing update key and Firebase client configuration
+        env:
+          UPDATE_KEY: ${{ secrets.SONAC_UPDATE_KEY }}
+          FIREBASE_CONFIG: ${{ secrets.SONAC_FIREBASE_CONFIG }}
+        run: |
+          node - <<'JS'
+          const fs=require('node:fs'),crypto=require('node:crypto');
+          if(!process.env.UPDATE_KEY || !process.env.FIREBASE_CONFIG)throw Error('Release secrets are missing.');
+          const key=crypto.createPrivateKey(process.env.UPDATE_KEY);
+          const expected=crypto.createPublicKey(fs.readFileSync('.github/update-public-key.pem'));
+          if(!crypto.createPublicKey(key).export({format:'der',type:'spki'}).equals(expected.export({format:'der',type:'spki'})))throw Error('Update signing key does not match existing installations.');
+          fs.writeFileSync('.sonac-update-key.pem',process.env.UPDATE_KEY,{mode:0o600});
+          fs.writeFileSync('firebase-config.cjs',process.env.FIREBASE_CONFIG,{mode:0o600});
+          const p=require('./package.json');
+          if(process.env.GITHUB_REF_TYPE==='tag' && process.env.GITHUB_REF_NAME!=='a'+p.releaseVersion)throw Error('Release tag/version mismatch.');
+          JS
+      - name: Install MSI tools
+        run: brew install msitools
+      - name: Build Apple Silicon DMG and Windows x64 MSI
+        run: |
+          open -a Finder
+          npm run build
+      - name: Verify signatures, hashes and installer versions
+        run: node scripts/verify-release.mjs
+      - name: Publish release with patch notes
+        run: |
+          tag="a$(node -p "require('./package.json').releaseVersion")"
+          gh release create "$tag" --verify-tag --title "$tag" --notes-file "docs/releases/$tag.md" dist/*.dmg dist/*.msi dist/latest-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launcher-release
+          path: |
+            dist/*.dmg
+            dist/*.msi
+            dist/latest-*.json
+      - name: Remove release credentials
+        if: always()
+        run: rm -f .sonac-update-key.pem firebase-config.cjs

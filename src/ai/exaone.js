@@ -8,6 +8,24 @@ const { httpsFetch } = require('../network/transport');
 const reasoningEfforts = ['low', 'high', 'max'];
 const isCount = value => Number.isSafeInteger(value) && value >= 0;
 
+function relayFailure(detail, status) {
+  const code = detail?.code;
+  const messages = {
+    UPSTREAM_AUTH: 'AI 서버에 설정된 EXAONE API 키가 유효하지 않거나 권한이 없습니다. 서버 업데이터의 API 키 설정을 확인하세요.',
+    UPSTREAM_INPUT: 'EXAONE이 요청 내용을 받지 못했습니다. 첨부 파일 수나 내용을 줄여 다시 보내세요.',
+    UPSTREAM_TIMEOUT: 'AI 서버에서 응답을 기다리다 시간이 초과됐습니다. 첨부 내용을 줄이거나 추론 강도를 낮춰 다시 보내세요.',
+    UPSTREAM_UNAVAILABLE: 'EXAONE 서버 연결이 끊겼습니다. 잠시 후 다시 보내세요.'
+  };
+  if (code === 'EXAONE_RATE_LIMIT') {
+    const error = new Error('EXAONE 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요.');
+    error.code = code;
+    error.retryAt = Date.now() + (isCount(detail.retryAfterMs) ? Math.min(detail.retryAfterMs, 3600000) : 1100);
+    return error;
+  }
+  if (messages[code]) return new Error(messages[code]);
+  if (status === 413) return new Error('첨부 요청이 너무 큽니다. 파일 수나 내용을 줄여 다시 보내세요.');
+}
+
 function relayEndpoint(value, idToken) {
   const base = typeof value === 'string' ? URL.parse(value.trim()) : null;
   if (base?.protocol !== 'https:' || base.username || base.password || base.search || base.hash || base.pathname !== '/') {
@@ -89,7 +107,7 @@ async function chat(connection, messages, effort, signal, onText, onRateLimit, {
   }
 }
 
-async function queuedChat(connect, messages, effort, signal, onText, onRateLimit, { retryAt = 0, onPhase }) {
+async function queuedChat(connect, messages, effort, signal, onText, onRateLimit, { retryAt = 0, onPhase, maxTokens = 4096 }) {
   async function waitUntil(deadline) {
     if (deadline <= Date.now()) return;
     onPhase('queued');
@@ -103,7 +121,7 @@ async function queuedChat(connect, messages, effort, signal, onText, onRateLimit
     const connection = await connect();
     signal.throwIfAborted();
     onPhase('waiting');
-    return chat(connection, messages, effort, signal, onText, onRateLimit, { onPhase });
+    return chat(connection, messages, effort, signal, onText, onRateLimit, { onPhase, maxTokens });
   }
 
   await waitUntil(retryAt);
@@ -120,6 +138,26 @@ async function readChatResponse(response, signal, onText, onRateLimit, onPhase, 
   const quota = rateLimit(response);
   onRateLimit(quota);
   if (!response.ok || !response.body) {
+    if (usingRelay && response.body && response.headers.get('content-type')?.includes('application/json')) {
+      // Only expose known error codes, never upstream bodies, keys or document text.
+      let detail;
+      try {
+        const reader = response.body.getReader();
+        try {
+          const parts = []; let size = 0;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.length;
+            if (size > 16384) break;
+            parts.push(Buffer.from(value));
+          }
+          if (size <= 16384) detail = JSON.parse(Buffer.concat(parts).toString()).error;
+        } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+      } catch {}
+      const failure = relayFailure(detail, response.status);
+      if (failure) throw failure;
+    }
     await response.body?.cancel();
     const messages = {
       401: usingRelay ? 'Firebase 세션을 확인할 수 없습니다. 서버 업데이터에 다시 로그인하세요.' : 'EXAONE API 키를 확인하세요.',
@@ -153,9 +191,11 @@ async function readChatResponse(response, signal, onText, onRateLimit, onPhase, 
       const data = line.slice(5).trimStart();
       if (data === '[DONE]') { finished = true; break; }
       const chunk = JSON.parse(data);
-      if (chunk.error) throw new Error('EXAONE 응답 중 오류가 발생했습니다.');
+      if (chunk.error) throw (usingRelay && relayFailure(chunk.error)) || new Error('EXAONE 응답 중 오류가 발생했습니다.');
+      if (usingRelay && chunk.relay?.rateHeaders) onRateLimit(rateLimit({ status: 200, headers: new Headers(chunk.relay.rateHeaders) }));
       if (isCount(chunk.usage?.total_tokens)) tokens = chunk.usage.total_tokens;
       const choice = chunk.choices?.[0];
+      if (choice?.finish_reason === 'length') throw new Error('AI가 답변을 완성하기 전에 생성 한도에 도달했습니다. 첨부 내용을 나누거나 추론 강도를 낮춰 다시 보내세요. 수정본은 생성하지 않았습니다.');
       if (choice?.finish_reason) finished = true;
       if (!answer && !reasoning && typeof choice?.delta?.reasoning_content === 'string' && choice.delta.reasoning_content) {
         reasoning = true;

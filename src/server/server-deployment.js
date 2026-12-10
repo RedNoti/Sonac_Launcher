@@ -14,6 +14,30 @@ const extractedLimit = 384 * 1024 ** 2;
 const gitApi = 'https://api.github.com';
 const cdns = new Set(['https://release-assets.githubusercontent.com', 'https://objects.githubusercontent.com']);
 
+async function confirmRepositorySource(source, signal, token, ask) {
+  const url = new URL(source);
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (url.origin !== 'https://github.com' || parts.length < 2 ||
+      !parts.slice(0, 2).every(part => /^[\w.-]+$/u.test(part))) {
+    throw new Error('GitHub 저장소 주소를 확인하세요.');
+  }
+  const repository = parts.slice(0, 2).join('/');
+  const endpoint = gitApi + '/repos/' + repository;
+  const response = await httpsFetch(endpoint, {
+    headers: githubHeaders(endpoint, 'application/vnd.github+json', token), redirect: 'error',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)])
+  });
+  const info = JSON.parse(await readBody(response, 1024 * 1024));
+  if (typeof info.private !== 'boolean') throw new Error('저장소의 공개 여부를 확인할 수 없습니다.');
+  if (info.private) return true;
+  return await ask({
+    title: '공개 프로젝트 배포 주의',
+    message: '이 저장소는 공개되어 있습니다. 릴리스 ZIP에 .env, SSL 개인키 또는 비밀번호를 넣으면 다른 사람도 내려받을 수 있습니다.',
+    detail: repository + '\n민감한 설정이 공개되지 않았는지 확인한 뒤 배포하세요.',
+    action: '확인하고 배포', confirm: true, danger: true, requiredConfirmation: true
+  }) === true;
+}
+
 function githubHeaders(url, accept, token) {
   const headers = { Accept: accept, 'User-Agent': 'sonac-launcher' };
   if (new URL(url).origin === gitApi && token) {
@@ -149,6 +173,24 @@ async function deploymentFolder(directory) {
   return roots.length === 1 && roots[0].isDirectory() ? path.join(directory, roots[0].name) : directory;
 }
 
+async function pythonLaunchSpec(cwd, platform = process.platform, run = promisify(execFile)) {
+  const candidates = platform === 'win32'
+    ? [['python', []], ['py', ['-3']], ['python3', []]]
+    : [['python3', []], ['python', []]];
+  for (const [command, prefix] of candidates) {
+    try {
+      const { stdout, stderr } = await run(command, [...prefix, '--version'], {
+        cwd, windowsHide: true, timeout: 3000, maxBuffer: 8192
+      });
+      if (!/^Python 3\./u.test((stdout || stderr || '').trim())) continue;
+      return { cwd, command, args: [...prefix, '-u', 'main.py'] };
+    } catch {
+      // Try the next Python 3 launcher when this executable is missing or unusable.
+    }
+  }
+  throw new Error('main.py를 찾았지만 Python 3을 실행할 수 없습니다. 이 PC에 Python 3을 설치하고 PATH에 추가한 뒤 런처를 다시 실행하세요.');
+}
+
 async function launchSpec(directory) {
   const windows = process.platform === 'win32';
   const cwd = await deploymentFolder(directory);
@@ -157,27 +199,86 @@ async function launchSpec(directory) {
   const shell = windows ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe') : '/bin/sh';
   const script = windows ? 'start.cmd' : 'start.sh';
   if (names.has(script)) {
-    return { cwd, command: shell, args: windows ? ['/d', '/c', script] : [script] };
+    return { cwd, releaseRoot: directory, command: shell, args: windows ? ['/d', '/c', script] : [script] };
   }
   if (names.has('package.json')) {
     const { scripts } = JSON.parse(await fs.readFile(path.join(cwd, 'package.json'), 'utf8'));
     if (typeof scripts?.start === 'string' && scripts.start.trim()) {
-      return { cwd, command: windows ? shell : 'npm', args: windows ? ['/d', '/c', 'npm.cmd', 'start'] : ['start'] };
+      return { cwd, releaseRoot: directory, command: windows ? shell : 'npm', args: windows ? ['/d', '/c', 'npm.cmd', 'start'] : ['start'] };
     }
   }
   const entry = ['server.cjs', 'server.js', 'server.mjs'].find(name => names.has(name));
-  if (entry) return { cwd, command: 'node', args: [entry] };
-  throw new Error('ZIP에 ' + script + ', package.json의 start 스크립트 또는 server.cjs/server.js/server.mjs를 넣어주세요.');
+  if (entry) return { cwd, releaseRoot: directory, command: 'node', args: [entry] };
+  if (names.has('main.py')) return { ...await pythonLaunchSpec(cwd), releaseRoot: directory };
+  throw new Error('ZIP에 ' + script + ', package.json의 start 스크립트, server.cjs/server.js/server.mjs 또는 main.py를 넣어주세요.');
 }
 
-async function startProcess({ cwd, command, args }, dataDirectory, runtime, onExit) {
-  const config = await fs.readFile(path.join(dataDirectory, '.env'), 'utf8').catch(error => {
-    if (error.code !== 'ENOENT') throw error;
-    return '';
-  });
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-    /^(?:path|pathext|systemroot|windir|comspec|temp|tmp|tmpdir|home|userprofile|appdata|localappdata|programfiles(?:\(x86\))?|programdata|lang|lc_\w+)$/iu.test(name)));
-  const child = spawn(command, args, { cwd, env: { ...env, ...parseEnv(config), SONAC_DATA_DIR: dataDirectory },
+async function deploymentEnvironment(cwd, releaseRoot, dataDirectory, inherited = process.env) {
+  // Preserve the user's server settings (DB_*, JWT_*, etc.) just as a normal
+  // terminal launch would, while withholding launcher/tool internals.
+  const env = Object.fromEntries(Object.entries(inherited).filter(([name]) =>
+    !/^(?:SONAC_|ELECTRON_|CODEX_|NODE_OPTIONS$|NODE_PATH$)/iu.test(name)));
+  const origins = new Map();
+  // Explicit local settings override bundled .env, then .env.local, then inherited values.
+  for (const folder of [...new Set([releaseRoot, cwd, dataDirectory].map(value => path.resolve(value)))]) {
+    for (const name of ['.env.local', '.env']) {
+      const content = await fs.readFile(path.join(folder, name), 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return '';
+      });
+      for (const [key, value] of Object.entries(parseEnv(content))) {
+        env[key] = value;
+        origins.set(key, folder);
+      }
+    }
+  }
+  let bundledFiles;
+  async function findBundledFiles() {
+    if (bundledFiles) return bundledFiles;
+    bundledFiles = [];
+    const pending = [path.resolve(releaseRoot)];
+    let scanned = 0;
+    while (pending.length) {
+      const folder = pending.pop();
+      for (const item of await fs.readdir(folder, { withFileTypes: true })) {
+        if (++scanned > 20000) throw new Error('SSL 파일 검색 항목이 너무 많습니다. .env의 파일 경로를 확인하세요.');
+        const file = path.join(folder, item.name);
+        if (item.isDirectory() && !['node_modules', '.git', '.venv', 'venv'].includes(item.name)) pending.push(file);
+        else if (item.isFile()) bundledFiles.push(file);
+      }
+    }
+    return bundledFiles;
+  }
+  for (const key of ['SSL_KEYFILE', 'SSL_CERTFILE', 'SSL_CA_CERTFILE']) {
+    const value = env[key];
+    if (!value) continue;
+    const portable = value.replace(/[\\/]/gu, path.sep);
+    const absolute = path.isAbsolute(portable) || path.win32.isAbsolute(value);
+    const candidates = absolute ? [portable] : [...new Set([
+      origins.get(key) || cwd, cwd, releaseRoot
+    ])].map(folder => path.resolve(folder, portable));
+    let selected;
+    for (const file of candidates) {
+      try { if ((await fs.stat(file)).isFile()) { selected = file; break; } }
+      catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error; }
+    }
+    if (!selected) {
+      const files = await findBundledFiles();
+      const relative = value.replace(/\\/gu, '/').replace(/^\.\//u, '');
+      const suffixMatches = files.filter(file => file.split(path.sep).join('/').endsWith('/' + relative));
+      const matches = suffixMatches.length ? suffixMatches : files.filter(file => path.basename(file) === path.basename(portable));
+      if (matches.length > 1) throw new Error(key + '에 해당하는 파일이 ZIP에 여러 개 있습니다. .env에 정확한 상대 경로를 지정하세요.');
+      selected = matches[0];
+    }
+    if (!selected) throw new Error(key + ' 파일을 찾을 수 없습니다: ' + value + '\nZIP에 해당 SSL 파일을 포함하거나 .env의 경로를 수정하세요.');
+    env[key] = path.resolve(selected);
+  }
+  return { ...env, SONAC_DATA_DIR: dataDirectory };
+}
+
+async function startProcess({ cwd, command, args, releaseRoot = cwd }, dataDirectory, runtime, onExit) {
+  const env = await deploymentEnvironment(cwd, releaseRoot, dataDirectory);
+  const child = spawn(command, args, { cwd, env,
     detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   runtime.child = child;
   const append = text => appendLog(runtime, text);
@@ -193,7 +294,7 @@ async function startProcess({ cwd, command, args }, dataDirectory, runtime, onEx
     });
     child.once('error', error => {
       append('\n[런처] ' + error.message + '\n');
-      if (!child.pid) reject(new Error('서버 실행에 실패했습니다. Node.js 또는 시작 스크립트를 확인하세요.'));
+      if (!child.pid) reject(new Error('서버 실행에 실패했습니다. 실행 프로그램(' + command + ')의 설치 상태와 시작 스크립트를 확인하세요.'));
     });
     child.once('close', (code, signal) => {
       clearTimeout(startup);
@@ -230,4 +331,5 @@ async function stopProcess(runtime) {
   if (runtime.child === child) throw new Error('서버 프로세스 종료를 확인할 수 없습니다.');
 }
 
-module.exports = { releaseAssets, downloadAsset, extractZip, deploymentFolder, launchSpec, startProcess, stopProcess, appendLog };
+module.exports = { confirmRepositorySource, releaseAssets, downloadAsset, extractZip, deploymentFolder, pythonLaunchSpec,
+  launchSpec, deploymentEnvironment, startProcess, stopProcess, appendLog };

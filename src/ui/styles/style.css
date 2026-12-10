@@ -46,6 +46,26 @@
   --media-glow: #38c8ff40;
   --media-glow-strong: #38c8ffb3;
 }
+.ai-generated-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+  margin-top: 14px;
+  padding: 14px 18px;
+  text-align: left;
+  background: var(--tonal);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-medium);
+}
+.ai-generated-file strong { overflow-wrap: anywhere; }
+.ai-generated-file small { color: var(--muted); white-space: nowrap; }
+.ai-generated-file svg { flex: 0 0 24px; }
+.ai-file-warning { color: var(--error); }
+@media (max-width: 700px) {
+  .ai-generated-file { flex-wrap: wrap; }
+}
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #eef1f5;
