@@ -61,6 +61,74 @@ test('release channels include compatible prereleases and support same-version p
   assert.equal(selectRelease(releases, '0.3.0', 'a', target).missingAssets, true);
 });
 
+test('updates skip every intermediate version and choose the highest compatible version in any list order', () => {
+  const { selectRelease } = require('../src/updates/updater');
+  for (const target of ['mac-arm64', 'win-x64']) {
+    const releases = ['0.5.4.1', '0.5.10', '0.5.3', '0.5.9', '0.5.5'].map(version => ({
+      tag_name: 'a' + version, prerelease: true,
+      assets: ['latest-' + target + '.json', installerName(version, target)].map(name => ({ name, state: 'uploaded' }))
+    }));
+    for (const list of [releases, releases.slice().reverse()]) {
+      assert.equal(selectRelease(list, '0.5.2', 'a', target).release.tag, 'a0.5.10');
+    }
+  }
+});
+
+test('download and restart refresh the latest release instead of using an old notification or prepared installer', async t => {
+  const { createRequire } = require('node:module');
+  const vm = require('node:vm');
+  const { createHash } = require('node:crypto');
+  const filename = require.resolve('../src/updates/updater');
+  const module = { exports: {} };
+  // Exercise the real updater on every CI host without launching an installer.
+  vm.runInNewContext('(function(require,module,process){' + await fs.readFile(filename, 'utf8') + '\n})',
+    { Buffer, URL, AbortController, AbortSignal, setInterval, clearInterval })(createRequire(filename), module,
+    { platform: 'win32', arch: 'x64', execPath: 'launcher.exe' });
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'sonac-latest-update-test-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  t.mock.method(os, 'tmpdir', () => directory);
+  const target = 'win-x64', states = [], downloads = [];
+  let versions = ['0.5.3'], fail = false;
+  const record = version => {
+    const bytes = Buffer.from('installer ' + version);
+    const data = { version, channel: 'a', target, filename: installerName(version, target), size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex') };
+    return { ...data, signature: sign(null, manifestBytes(data), privateKey).toString('base64') };
+  };
+  t.mock.method(require('undici'), 'fetch', async url => {
+    const address = new URL(url);
+    if (address.hostname === 'api.github.com') {
+      if (fail) throw Error('Network unavailable');
+      return Response.json(versions.map(version => ({ tag_name: 'a' + version,
+        assets: ['latest-win-x64.json', installerName(version, target)].map(name => ({ name, state: 'uploaded' })) })));
+    }
+    const tag = address.pathname.split('/').at(-2), version = tag.slice(1);
+    if (address.pathname.endsWith('.json')) return Response.json(record(version));
+    downloads.push(tag);
+    return new Response(Buffer.from('installer ' + version));
+  });
+  const updater = module.exports.createUpdater({ version: '0.5.2', channel: 'a', repository: 'test/launcher',
+    publicKey: publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), publish: state => states.push(state) });
+  t.after(() => updater.stop());
+  await updater.check();
+  assert.equal(states.at(-1).version, '0.5.3');
+  versions = ['0.5.4.1', '0.5.3', '0.5.5'];
+  await Promise.all([updater.prepare(), updater.prepare()]);
+  assert.deepEqual(downloads, ['a0.5.5']);
+  assert.equal(states.at(-1).phase, 'ready');
+  versions.push('0.5.6');
+  await updater.prepare();
+  assert.deepEqual(downloads, ['a0.5.5', 'a0.5.6']);
+  assert.equal(states.at(-1).version, '0.5.6');
+  assert.equal((await fs.readdir(directory)).length, 1, 'stale prepared installer is removed');
+  await updater.prepare();
+  assert.equal(downloads.length, 2, 'current latest prepared installer is reused');
+  fail = true;
+  await assert.rejects(updater.prepare(), /최신 업데이트를 확인할 수 없습니다/);
+  assert.equal(downloads.length, 2, 'failed refresh never downloads an older cached candidate');
+});
+
 test('the release channel is covered by the manifest signature', () => {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   const target = 'win-x64';

@@ -204,6 +204,8 @@ AI 채팅은 기본 중계 서버 `https://sonacai.o-r.kr`를 사용합니다. A
 
 ## 자동 업데이트 배포
 
+런처는 현재 업데이트 채널에서 설치 가능한 가장 높은 버전으로 바로 업데이트합니다. 여러 버전이 밀려 있어도 중간 버전을 순서대로 설치하지 않습니다. 다운로드 전과 재시작 전에 릴리스 목록을 다시 확인하고, 미리 받은 설치 파일보다 새 버전이 있으면 최신 설치 파일로 교체합니다. 최신 목록 확인에 실패하면 이전 후보를 그대로 설치하지 않고 재시도를 안내합니다.
+
 GitHub Releases 태그는 알파 `a0.2.3`, 베타 `b0.2.3`, 정식 `R0.2.3` 형식을 사용합니다. 빌드에 `SONAC_RELEASE_CHANNEL=a` 또는 `b`를 지정하면 해당 채널로 빌드되며, 기본값은 `R`입니다. 빌드의 채널과 버전에 맞는 태그에 MSI, DMG, `latest-mac-arm64.json`, `latest-win-x64.json`을 올립니다. 알파와 베타는 프리릴리스로 게시할 수 있습니다. [GitHub 릴리스 관리](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 
 `a0.2.10`부터 자동 업데이트는 숫자가 세 부분에서 다섯 부분까지 있는 버전 태그를 인식합니다. 네 부분 이상인 릴리스를 빌드하려면 `package.json`의 `releaseVersion`에 표시 버전을 지정하고, `version`에는 이전 설치본보다 높은 세 부분 버전을 지정합니다. `releaseVersion`을 생략하면 `version`을 사용합니다.

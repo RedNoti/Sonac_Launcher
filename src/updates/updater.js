@@ -312,7 +312,12 @@ function createUpdater({ version, channel = 'R', publicKey, repository, publish,
   const controller = new AbortController();
 
   function check() {
-    if (stopped || downloading || ready) return;
+    if (stopped || downloading) return;
+    return refresh();
+  }
+
+  function refresh() {
+    if (stopped) return;
     if (checking) return checking;
     if (!key) {
       publish({ phase: 'unsupported' });
@@ -327,7 +332,7 @@ function createUpdater({ version, channel = 'R', publicKey, repository, publish,
         if (!release) {
           available = null;
           if (!stopped) publish({ phase: missingAssets ? 'missing' : 'current' });
-          return;
+          return true;
         }
         const response = await releaseAsset(repository, release.tag, manifestName(target), controller.signal, 15000);
         const data = await releaseJSON(response, 8192);
@@ -339,12 +344,15 @@ function createUpdater({ version, channel = 'R', publicKey, repository, publish,
         }
         if (stopped) return;
         available = { record, tag: release.tag };
-        publish({ phase: 'available', version: record.version, tag: release.tag });
+        publish({ phase: ready?.record.version === record.version && ready?.tag === release.tag ? 'ready' : 'available',
+          version: record.version, tag: release.tag });
+        return true;
       } catch (error) {
         if (!stopped && !available) {
           publish({ phase: 'error', issue: error.code === 'SONAC_GITHUB_RATE_LIMIT' ? 'rateLimit' : issue,
             retryAt: error.retryAt });
         }
+        return false;
       } finally {
         checking = null;
       }
@@ -353,12 +361,19 @@ function createUpdater({ version, channel = 'R', publicKey, repository, publish,
   }
 
   async function prepare() {
-    if (ready) return;
-    if (checking) await checking;
     if (downloading) return downloading;
-    if (stopped || !available) throw new Error('설치할 업데이트가 없습니다.');
-    const { record, tag } = available;
     downloading = (async () => {
+      // A notification or previously downloaded installer may predate a newer release.
+      // Refresh again for both download and restart, and never install a stale fallback after a failed check.
+      if (!await refresh()) throw new Error('최신 업데이트를 확인할 수 없습니다. 연결을 확인한 뒤 다시 시도하세요.');
+      if (stopped || !available) throw new Error('설치할 업데이트가 없습니다.');
+      const { record, tag } = available;
+      if (ready?.tag === tag && ready.record.sha256 === record.sha256) return;
+      if (ready) {
+        const previous = ready;
+        ready = null;
+        await fs.rm(previous.directory, { recursive: true, force: true });
+      }
       let directory;
       try {
         const showProgress = percent => publish({ phase: 'downloading', version: record.version, tag, percent });
@@ -366,7 +381,7 @@ function createUpdater({ version, channel = 'R', publicKey, repository, publish,
         directory = await fs.mkdtemp(path.join(os.tmpdir(), 'sonac-update-'));
         const filename = await download(repository, tag, record, directory, controller.signal, showProgress);
         controller.signal.throwIfAborted();
-        ready = { directory, filename, record };
+        ready = { directory, filename, record, tag };
         publish({ phase: 'ready', version: record.version, tag });
       } catch {
         if (directory) await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
