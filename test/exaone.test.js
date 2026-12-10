@@ -203,3 +203,46 @@ test('relay errors identify server credentials, rejected inputs and delayed SSE 
   await assert.rejects(chat(relayEndpoint('https://relay.example.test'), messages, 'low', new AbortController().signal,
     () => {}, () => {}), /서버.*API 키/u);
 });
+
+test('reasoning-only exhaustion retries once with a larger budget and the same requested effort', async t => {
+  let calls = 0;
+  const budgets = [], text = [], phases = [];
+  t.mock.method(undici, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    budgets.push(body.max_tokens);
+    assert.equal(body.reasoning_effort, 'max');
+    if (++calls === 1) return new Response('data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n', { headers: { 'content-type': 'text/event-stream' } });
+    return new Response('data: {"choices":[{"delta":{"content":"완성된 답변"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  });
+  const result = await queuedChat(() => 'fixture-key', messages, 'max', new AbortController().signal,
+    value => text.push(value), () => {}, { maxTokens: 32768, expansionLimit: 65536, onPhase: phase => phases.push(phase) });
+  assert.equal(result.answer, '완성된 답변');
+  assert.deepEqual(budgets, [32768, 65536]);
+  assert.deepEqual(text, ['완성된 답변']);
+  assert(phases.includes('expanding'));
+});
+
+test('partial answers are never retried or combined and expanded requests stop at their cap', async t => {
+  let calls = 0;
+  const fetch = t.mock.method(undici, 'fetch', async () => {
+    calls++;
+    return new Response('data: {"choices":[{"delta":{"content":"부분 답변"},"finish_reason":"length"}]}\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  });
+  const request = () => queuedChat(() => 'fixture-key', messages, 'high', new AbortController().signal, () => {}, () => {},
+    { maxTokens: 32768, expansionLimit: 65536, onPhase() {} });
+  await assert.rejects(request(), { code: 'EXAONE_OUTPUT_LIMIT' });
+  assert.equal(calls, 1);
+  calls = 0;
+  fetch.mock.mockImplementation(async () => { calls++; return new Response('data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n', { headers: { 'content-type': 'text/event-stream' } }); });
+  await assert.rejects(request(), { code: 'EXAONE_OUTPUT_LIMIT' });
+  assert.equal(calls, 2);
+});
+
+test('cancelling a budget expansion never sends the second request', async t => {
+  let calls = 0;
+  const controller = new AbortController();
+  t.mock.method(undici, 'fetch', async () => { calls++; return new Response('data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n', { headers: { 'content-type': 'text/event-stream' } }); });
+  await assert.rejects(queuedChat(() => 'fixture-key', messages, 'max', controller.signal, () => {}, () => {},
+    { maxTokens: 32768, expansionLimit: 65536, onPhase(phase) { if (phase === 'expanding') controller.abort(); } }), { name: 'AbortError' });
+  assert.equal(calls, 1);
+});

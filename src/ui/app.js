@@ -897,6 +897,7 @@ const aiPhaseLabels = {
   waiting: 'EXAONE에 요청을 보내고 응답을 기다리는 중…',
   connected: 'EXAONE에 연결됨 · 추론 또는 답변을 기다리는 중…',
   reasoning: 'EXAONE이 요청을 분석하고 답변을 구상하는 중…',
+  expanding: 'AI 추론이 길어져 생성 한도를 늘려 다시 요청하는 중…',
   writing: 'EXAONE 답변을 받아 표시하는 중…',
   saving: '이 PC에 대화를 저장하는 중…',
   stopping: '응답을 중지하는 중…'
@@ -1288,7 +1289,7 @@ function drawAiBackgroundNotice() {
     return;
   }
   const pending = !!aiRequest;
-  const phase = { preparing:'요청 준비 중', queued:'전송 대기 중', waiting:'답변 대기 중', connected:'답변 준비 중', reasoning:'문서·요청 분석 중', writing:'답변 받는 중', saving:'대화 저장 중', stopping:'응답 중지 중' }[task.phase];
+  const phase = { preparing:'요청 준비 중', expanding:'생성 한도 확대 중', queued:'전송 대기 중', waiting:'답변 대기 중', connected:'답변 준비 중', reasoning:'문서·요청 분석 중', writing:'답변 받는 중', saving:'대화 저장 중', stopping:'응답 중지 중' }[task.phase];
   const text = pending ? 'AI ' + (phase || '답변 준비 중') : task.error ? 'AI 응답 실패 · 대화에서 다시 시도하세요' : task.cancelled ? 'AI 응답이 중지됐습니다' : 'AI 답변이 도착했습니다';
   $('ai-task-title').textContent = task.chat.title;
   $('ai-task-status').textContent = task.error || (pending ? aiPhaseLabels[task.phase] : text);
@@ -3471,7 +3472,7 @@ api.onAiPhase((id, phase) => {
 });
 api.onAiText((id, text) => {
   if (aiRequest?.id !== id) return;
-  const firstText = !aiRequest.answer;
+  const firstText = !aiRequest.answer.trim();
   aiRequest.answer += text;
   if (firstText && aiRequest.phase !== 'stopping') {
     aiRequest.phase = 'writing';

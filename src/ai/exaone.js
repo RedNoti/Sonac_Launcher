@@ -107,7 +107,8 @@ async function chat(connection, messages, effort, signal, onText, onRateLimit, {
   }
 }
 
-async function queuedChat(connect, messages, effort, signal, onText, onRateLimit, { retryAt = 0, onPhase, maxTokens = 4096 }) {
+async function queuedChat(connect, messages, effort, signal, onText, onRateLimit, { retryAt = 0, onPhase, maxTokens = 4096, expansionLimit = maxTokens }) {
+  let answered = false;
   async function waitUntil(deadline) {
     if (deadline <= Date.now()) return;
     onPhase('queued');
@@ -116,21 +117,36 @@ async function queuedChat(connect, messages, effort, signal, onText, onRateLimit
     }
   }
 
-  async function send() {
+  async function send(budget) {
     signal.throwIfAborted();
     const connection = await connect();
     signal.throwIfAborted();
     onPhase('waiting');
-    return chat(connection, messages, effort, signal, onText, onRateLimit, { onPhase, maxTokens });
+    return chat(connection, messages, effort, signal, text => {
+      if (text.trim()) answered = true;
+      onText(text);
+    }, onRateLimit, { onPhase, maxTokens: budget });
+  }
+
+  async function withQuota(budget) {
+    try { return await send(budget); }
+    catch (error) {
+      if (error.code !== 'EXAONE_RATE_LIMIT') throw error;
+      await waitUntil(error.retryAt || Date.now() + 1100);
+      return send(budget);
+    }
   }
 
   await waitUntil(retryAt);
   try {
-    return await send();
+    return await withQuota(maxTokens);
   } catch (error) {
-    if (error.code !== 'EXAONE_RATE_LIMIT') throw error;
-    await waitUntil(error.retryAt || Date.now() + 1100);
-    return send();
+    // Retry only an exhausted reasoning-only response, never a partial answer or edit plan.
+    if (error.code !== 'EXAONE_OUTPUT_LIMIT' || answered || error.partialAnswer || expansionLimit <= maxTokens) throw error;
+    signal.throwIfAborted();
+    onPhase('expanding');
+    await delay(1100, undefined, { signal });
+    return withQuota(Math.min(65536, expansionLimit));
   }
 }
 
@@ -195,7 +211,12 @@ async function readChatResponse(response, signal, onText, onRateLimit, onPhase, 
       if (usingRelay && chunk.relay?.rateHeaders) onRateLimit(rateLimit({ status: 200, headers: new Headers(chunk.relay.rateHeaders) }));
       if (isCount(chunk.usage?.total_tokens)) tokens = chunk.usage.total_tokens;
       const choice = chunk.choices?.[0];
-      if (choice?.finish_reason === 'length') throw new Error('AI가 답변을 완성하기 전에 생성 한도에 도달했습니다. 첨부 내용을 나누거나 추론 강도를 낮춰 다시 보내세요. 수정본은 생성하지 않았습니다.');
+      if (choice?.finish_reason === 'length') {
+        const error = new Error('AI가 답변을 완성하기 전에 생성 한도에 도달했습니다. 첨부 내용을 나누거나 추론 강도를 낮춰 다시 보내세요. 수정본은 생성하지 않았습니다.');
+        error.code = 'EXAONE_OUTPUT_LIMIT';
+        error.partialAnswer = !!(answer.trim() || (typeof choice.delta?.content === 'string' && choice.delta.content.trim()));
+        throw error;
+      }
       if (choice?.finish_reason) finished = true;
       if (!answer && !reasoning && typeof choice?.delta?.reasoning_content === 'string' && choice.delta.reasoning_content) {
         reasoning = true;

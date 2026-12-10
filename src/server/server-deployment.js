@@ -313,6 +313,7 @@ function appendLog(runtime, text) {
 async function stopProcess(runtime) {
   const child = runtime.child;
   if (!child?.pid) return;
+  appendLog(runtime, '\n[런처] 서버 중지 요청 · 실행 중인 프로세스를 종료합니다.\n');
   const closed = new Promise(resolve => child.once('close', resolve));
   if (process.platform === 'win32') {
     const taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');

@@ -1908,7 +1908,7 @@ function registerHandlers() {
         if ((current || serverSession) !== account || !serverSession) return;
         account.rateLimit = rateLimit;
         publish();
-      }, { retryAt: account.rateLimit?.retryAt, onPhase: sendPhase, maxTokens: allowedIds.size ? 16384 : 4096 }).catch(error => {
+      }, { retryAt: account.rateLimit?.retryAt, onPhase: sendPhase, maxTokens: allowedIds.size ? 32768 : 4096, expansionLimit: allowedIds.size ? 65536 : 16384 }).catch(error => {
         if (!controller.signal.aborted) throw error;
         return { answer: partial, tokens: undefined };
       });
