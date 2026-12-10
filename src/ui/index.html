@@ -12,6 +12,7 @@
   <script defer src="workspace/workspace-ui.js"></script>
   <script defer src="shared/notice-dock.js"></script>
   <script defer src="mail/mail-ui.js"></script>
+  <script defer src="server/dashboard.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -124,7 +125,7 @@
           <form id="server-login-form">
             <label>이메일<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
             <label>비밀번호<input name="password" type="password" autocomplete="current-password" maxlength="4096" required></label>
-            <label class="check"><input name="remember" type="checkbox"> 이 PC에서 로그인 유지</label>
+            <label class="check"><input name="remember" type="checkbox" checked> 이 PC에서 로그인 유지</label>
             <p id="server-login-error" class="error" role="alert" hidden></p>
             <button id="server-login-submit" class="primary" type="submit">로그인</button>
             <button id="server-login-back" type="button">← 시작 화면</button>
@@ -169,7 +170,7 @@
       <form id="ai-login-form">
         <label>이메일<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
         <label>비밀번호<input name="password" type="password" autocomplete="current-password" maxlength="4096" required></label>
-        <label class="check"><input name="remember" type="checkbox"> 이 PC에서 로그인 유지</label>
+        <label class="check"><input name="remember" type="checkbox" checked> 이 PC에서 로그인 유지</label>
         <p id="ai-login-error" class="error" role="alert" hidden></p>
         <button id="ai-login-submit" type="submit" class="primary">로그인</button>
       </form>
@@ -266,20 +267,21 @@
         <h1 id="server-home-title" tabindex="-1">서버 업데이터</h1>
         <p id="server-home-account" class="work-meta"></p>
       </div>
-      <div class="work-actions">
-        <button id="server-monitor-toggle" type="button" class="server-icon-button" title="서버 모니터링" aria-label="서버 모니터링" aria-controls="server-monitoring" hidden></button>
-        <button id="server-home-back" type="button">← 시작 화면</button>
-        <button id="server-settings" type="button">설정</button>
-        <button id="server-home-logout" type="button">로그아웃</button>
+      <div class="work-actions server-header-actions">
+        <div id="server-home-tools" class="work-actions" role="group" aria-label="서버 및 서비스 바로가기"></div>
+        <button id="server-home-back" class="server-icon-button" type="button" title="시작 화면" aria-label="시작 화면"></button>
+        <button id="server-settings" class="server-icon-button" type="button" title="설정" aria-label="설정"></button>
+        <button id="server-home-logout" class="server-icon-button" type="button" title="로그아웃" aria-label="로그아웃"></button>
       </div>
     </header>
-    <div id="server-home-tiles" class="tiles server-home-tiles" role="group" aria-label="서버 및 서비스 바로가기"></div>
-    <dl class="server-overview" aria-label="서버 상태 요약">
-      <div><dt>서버</dt><dd id="server-overview-running">—</dd><dd id="server-overview-running-note"></dd></div>
-      <div><dt>운영 중인 웹페이지</dt><dd id="server-overview-healthy">—</dd><dd id="server-overview-healthy-note"></dd></div>
-      <div><dt>마지막 업데이트</dt><dd id="server-overview-release">—</dd><dd id="server-overview-release-note"></dd></div>
-    </dl>
-    <section id="server-files" class="work-section" aria-labelledby="server-files-title">
+    <nav id="server-tabs" class="server-tabs" role="tablist" aria-label="서버 업데이터 영역">
+      <button id="server-tab-server" role="tab" type="button" aria-selected="true" aria-controls="server-files" data-server-tab="server"><span class="server-tab-icon" aria-hidden="true"></span><span><span class="server-tab-label">서버</span><strong id="server-overview-running">—</strong><small id="server-overview-running-note"></small></span></button>
+      <button id="server-tab-web" role="tab" type="button" aria-selected="false" aria-controls="server-monitoring" data-server-tab="web" tabindex="-1"><span class="server-tab-icon" aria-hidden="true"></span><span><span class="server-tab-label">운영 웹페이지</span><strong id="server-overview-healthy">—</strong><small id="server-overview-healthy-note"></small></span></button>
+      <button id="server-tab-report" role="tab" type="button" aria-selected="false" aria-controls="server-monitor-report" data-server-tab="report" tabindex="-1"><span class="server-tab-icon" aria-hidden="true"></span><span><span class="server-tab-label">일일 보고</span><strong id="server-overview-report">—</strong><small id="server-overview-report-note"></small></span></button>
+    </nav>
+    <p id="server-home-error" class="notice bad" role="alert" hidden></p>
+    <div class="server-stage">
+    <section id="server-files" class="work-section server-tab-panel" role="tabpanel" aria-labelledby="server-tab-server">
       <div class="work-heading">
         <div class="work-actions">
           <h2 id="server-files-title">배포 프로젝트</h2>
@@ -300,10 +302,9 @@
         <div class="work-actions"><button type="submit" class="primary">연결</button></div>
       </form>
       </div>
-      <p id="server-home-error" class="notice bad" role="alert" hidden></p>
       <div id="server-file-list" class="work-list"></div>
     </section>
-    <section id="server-monitoring" class="work-section" aria-labelledby="server-monitor-title">
+    <section id="server-monitoring" class="work-section server-tab-panel" role="tabpanel" aria-labelledby="server-tab-web" hidden>
       <header class="work-heading server-monitor-heading">
         <div><h2 id="server-monitor-title">운영 중인 웹페이지</h2>
           <p id="server-monitor-summary" class="work-meta"></p></div>
@@ -352,11 +353,12 @@
       <p id="server-monitor-error" class="notice bad" role="alert" hidden></p>
       <div id="server-monitor-targets" class="server-monitor-grid as-grid"></div>
     </section>
-    <section id="server-monitor-report" class="work-section server-report-section" aria-labelledby="server-report-heading">
+    <section id="server-monitor-report" class="work-section server-report-section server-tab-panel" role="tabpanel" aria-labelledby="server-tab-report" hidden>
       <h2 id="server-report-heading">서버 일일 보고</h2>
       <p id="server-report-schedule" class="work-meta"></p>
       <div id="server-report-list"></div>
     </section>
+    </div>
     <dialog id="server-github-dialog" aria-labelledby="server-github-title">
       <header class="dialog-header">
         <div><h2 id="server-github-title">GitHub 연결</h2><p id="server-github-account"></p></div>
@@ -508,6 +510,7 @@
             <div><dt>NAS</dt><dd id="account-server"></dd></div>
             <div id="nas-account-row" hidden><dt>NAS 사용자</dt><dd id="account-user"></dd></div>
             <div id="github-account-row" hidden><dt>GitHub</dt><dd id="account-github"></dd></div>
+            <div id="server-github-settings-row" hidden><dt>서버 GitHub</dt><dd id="account-server-github"></dd></div>
             <div><dt id="account-launcher-label">서버 업데이터</dt><dd id="account-server-updater"></dd></div>
           </dl>
           <label id="nas-write-setting" class="setting-option" hidden>
@@ -517,6 +520,9 @@
         </div>
         <div class="settings-actions">
           <button id="account-github-open" type="button" hidden>GitHub 연결 관리</button>
+          <button id="settings-server-github" type="button" hidden>서버 GitHub 연결 관리</button>
+          <button id="settings-ai-login" type="button" hidden>AI 계정 로그인</button>
+          <button id="settings-ai-retry" type="button" hidden>AI 자동 로그인 다시 시도</button>
           <button id="account-switch" type="button" hidden>NAS 전환</button>
           <button id="logout-button" class="danger" type="button" hidden>NAS 로그아웃</button>
           <button id="settings-server-logout" class="danger" type="button" hidden>서버 업데이터 로그아웃</button>
@@ -861,6 +867,18 @@
     <div id="update-message" role="status"></div>
   </div>
   <div id="notice-dock" aria-label="재생 및 작업 알림">
+  <section id="ai-task-notice" class="now-notice" aria-label="AI 작업 알림" hidden>
+    <div id="ai-task-detail" class="now-detail" inert>
+      <div class="now-detail-heading"><strong id="ai-task-title">AI 채팅</strong><button id="ai-task-dismiss" type="button" aria-label="AI 알림 닫기" hidden>×</button></div>
+      <p id="ai-task-status" class="now-detail-note" role="status"></p>
+    </div>
+    <div class="now-row">
+      <button id="ai-task-toggle" class="now-toggle" type="button" aria-expanded="false" aria-controls="ai-task-detail" aria-label="AI 작업 상세 보기">
+        <span id="ai-task-icon" class="now-ring now-ring-icon" aria-hidden="true"></span><span id="ai-task-text" class="now-text" role="status"></span><span id="ai-task-elapsed" class="now-percent"></span><span class="now-chevron" aria-hidden="true"></span>
+      </button>
+      <button id="ai-task-open" class="primary now-action" type="button">대화 보기</button>
+    </div>
+  </section>
   <section id="update-now-bar" class="now-notice" aria-label="런처 업데이트" hidden>
     <div id="update-notice-detail" class="now-detail" inert>
       <div class="now-detail-heading"><strong>런처 업데이트</strong></div>

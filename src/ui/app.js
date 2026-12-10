@@ -147,6 +147,8 @@ let aiChats = [];
 let activeAiChat;
 let aiRequest;
 let aiBackPage;
+let aiNoticeResult;
+let serverTab = 'server';
 let aiLoginPending = false;
 let aiStatusTimer;
 let aiHistoryLoad;
@@ -354,6 +356,7 @@ function showPage() {
   if (home.hidden && !hideHome) home.style.setProperty('--tile-page-delay', pageTransition ? '260ms' : '0ms');
   home.hidden = hideHome;
   drawMusicPanel();
+  drawAiBackgroundNotice();
   $('github-page').hidden = !state.connected || !!browserMode || !githubOpen;
   $('browser').hidden = !state.connected || !browserMode;
 }
@@ -533,20 +536,33 @@ async function refreshServerLogs(project) {
   logTimer = setTimeout(() => void refreshServerLogs(project), 750);
 }
 
+function selectServerTab(tab, focus = false) {
+  const panels = { server: 'server-files', web: 'server-monitoring', report: 'server-monitor-report' };
+  if (!Object.hasOwn(panels, tab)) return;
+  serverTab = tab;
+  for (const [name, id] of Object.entries(panels)) {
+    const selected = name === tab;
+    const control = $('server-tab-' + name);
+    control.setAttribute('aria-selected', String(selected));
+    control.tabIndex = selected ? 0 : -1;
+    $(id).hidden = !selected;
+  }
+  if (tab !== 'server' && logProject) closeServerLogs();
+  if (tab !== 'web') { setServerMonitoringView(false); setServerRegistration(false); }
+  if (focus) $('server-tab-' + tab).focus();
+}
+
 function serverOverview(account) {
-  const { files, monitoring } = account;
-  const running = files.filter(file => file.phase === 'running').length;
-  const failures = files.filter(file => file.phase === 'failed').length;
-  const latest = files.filter(file => file.updatedAt).sort((a, b) => b.updatedAt - a.updatedAt)[0];
-  const targets = monitoring?.targets ?? [];
-  const normal = targets.filter(target => target.latest?.status === 'healthy').length;
-  const checked = Math.max(0, ...targets.map(target => target.latest?.at ?? 0));
-  $('server-overview-running').textContent = running + ' / ' + files.length + ' 실행 중';
-  $('server-overview-running-note').textContent = failures ? '실행 실패 ' + failures + '개' : files.length ? '등록된 프로젝트 기준' : '등록된 프로젝트 없음';
-  $('server-overview-healthy').textContent = normal + ' / ' + targets.length + ' 정상';
-  $('server-overview-healthy-note').textContent = checked ? shortDate.format(checked) : targets.length ? '상태 확인 대기' : '등록된 웹페이지 없음';
-  $('server-overview-release').textContent = latest?.installed ?? '—';
-  $('server-overview-release-note').textContent = latest ? latest.name + ' · ' + shortDate.format(latest.updatedAt) : '기록된 업데이트 없음';
+  const summary = serverDashboardSummary(account);
+  for (const name of ['server', 'web', 'report']) $('server-tab-' + name).dataset.tone = summary[name].tone;
+  $('server-overview-running').textContent = summary.server.text;
+  const latest = account.files.filter(file => file.updatedAt).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  $('server-overview-running-note').textContent = latest ? '마지막 업데이트 ' + latest.installed : '배포 프로젝트 상태';
+  $('server-overview-healthy').textContent = summary.web.text;
+  $('server-overview-healthy-note').textContent = summary.web.checked ? shortDate.format(summary.web.checked) + ' 확인' : '상태 확인 대기';
+  $('server-overview-report').textContent = summary.report.text;
+  $('server-overview-report-note').textContent = summary.report.latest ? shortDate.format(summary.report.latest.at) : '보고 시각에 자동 생성';
+  selectServerTab(serverTab);
 }
 
 function serverStatus(label, tone) {
@@ -554,29 +570,6 @@ function serverStatus(label, tone) {
   status.dataset.tone = tone;
   status.append(make('span', '', 'dot'), make('span', label));
   return status;
-}
-
-function drawServerProjectTiles(files) {
-  const tiles = $('server-home-tiles');
-  const focused = tiles.contains(document.activeElement) ? document.activeElement.dataset.project : undefined;
-  for (const shortcut of tiles.querySelectorAll('.server-project-shortcut')) shortcut.remove();
-  const shortcuts = (files ?? []).map(file => {
-    const shortcut = tile(file.name, 'dsm', () => {
-      const card = [...$('server-file-list').children].find(item => item.dataset.project === file.id);
-      card?.focus();
-    });
-    const phase = file.phase ?? 'new';
-    const label = deploymentLabels[phase];
-    shortcut.dataset.project = file.id;
-    shortcut.append(make('span', label, 'server-tile-state'));
-    shortcut.dataset.phase = phase;
-    shortcut.title = file.name + ' · ' + label;
-    return shortcut;
-  });
-  if (files && !files.length) shortcuts.push(tile('프로젝트 연결', 'dsm', openServerProjectForm, 'add'));
-  for (const shortcut of shortcuts) shortcut.classList.add('server-project-shortcut');
-  tiles.prepend(...shortcuts);
-  if (focused) shortcuts.find(item => item.dataset.project === focused)?.focus({ preventScroll: true });
 }
 
 function drawServerHome(previous) {
@@ -591,6 +584,7 @@ function drawServerHome(previous) {
   $('server-github-open').textContent = githubLogin ? 'GitHub · @' + githubLogin : 'GitHub 연결';
   $('server-github-account').textContent = githubLogin ? '연결된 계정 @' + githubLogin : '';
   $('server-github-disconnect').hidden = !githubLogin;
+  if (settingsOpen) drawSettings();
   if (!account) {
     if (previous) {
       closeServerLogs();
@@ -599,7 +593,6 @@ function drawServerHome(previous) {
       setServerProjectForm(false);
       $('server-file-form').reset();
       $('server-file-list').replaceChildren();
-      drawServerProjectTiles(null);
       $('server-home-account').textContent = '';
       notice('server-home-error');
     }
@@ -608,7 +601,6 @@ function drawServerHome(previous) {
   $('server-home-account').textContent = account.email;
   serverOverview(account);
   if (JSON.stringify(account.files) === JSON.stringify(previous?.files)) return;
-  drawServerProjectTiles(account.files);
   const report = error => notice('server-home-error', error.message, true);
   const logPanel = $('server-log-panel');
   if (logProject && !account.files.some(file => file.id === logProject.id)) closeServerLogs();
@@ -626,7 +618,8 @@ function drawServerHome(previous) {
     identity.append(badge, make('h3', file.name));
     const phase = file.phase ?? 'new';
     const pending = ['downloading', 'extracting', 'starting', 'stopping'].includes(phase);
-    const tone = phase === 'running' ? 'good' : phase === 'failed' ? 'bad' : pending ? 'warn' : 'idle';
+    const tone = serverDashboardSummary(account).serverTone(file);
+    card.dataset.tone = tone;
     identity.append(serverStatus(deploymentLabels[phase], tone));
     row.append(identity);
     if (file.installed) row.append(make('span', file.installed, 'work-meta server-release-tag'));
@@ -708,7 +701,6 @@ function drawServerHome(previous) {
 }
 
 function drawServerMonitoring(monitoring, previous) {
-  $('server-monitor-toggle').hidden = !monitoring;
   $('server-monitor-check').disabled = !!monitoring?.checking || !monitoring?.targets.length;
   $('server-monitor-check').replaceChildren(icon('sync'), monitoring?.checking ? '확인 중…' : '전체 확인');
   const form = elements('server-monitor-settings');
@@ -789,12 +781,12 @@ function drawServerMonitoring(monitoring, previous) {
     }
     const { status, latencyMs } = target.latest ?? {};
     const checking = serverSiteChecks.has('*') || serverSiteChecks.has(target.id) || !!monitoring.checking && !serverSiteChecks.size;
-    row.dataset.tone = checking ? 'checking' : ({ healthy: 'good', degraded: 'warn', down: 'bad' }[status] ?? 'idle');
+    row.dataset.tone = checking ? 'checking' : serverDashboardSummary({ monitoring }).siteTone(target);
     row.setAttribute('aria-busy', String(checking));
     const issue = { timeout: '응답 시간 초과', network: '연결 실패', dns: '도메인 확인 실패', refused: '연결 거부', tls: '인증서 오류' }[target.latest?.issue] ||
       (target.latest?.httpStatus && (target.latest.httpStatus < 200 || target.latest.httpStatus >= 300) ? 'HTTP ' + target.latest.httpStatus : '상태 점검 오류');
     row.querySelector('.server-site-result').textContent = checking ? '확인 중…' : status === 'down' ? issue :
-      [labels[status] ?? '확인 대기', Number.isFinite(latencyMs) ? latencyMs + 'ms' : ''].filter(Boolean).join(' · ');
+      [labels[status === 'healthy' && latencyMs > 3000 ? 'degraded' : status] ?? '확인 대기', Number.isFinite(latencyMs) ? latencyMs + 'ms' : ''].filter(Boolean).join(' · ');
     row.querySelector('.server-site-latency span').style.width = (checking ? 0 : status === 'down' ? 100 :
       Number.isFinite(latencyMs) ? Math.min(100, Math.max(0, latencyMs / 15)) : 0) + '%';
     row.querySelector('.server-icon-button').disabled = !!monitoring.checking || !!serverSiteChecks.size;
@@ -819,7 +811,6 @@ function drawServerReports(monitoring, previous) {
   if (list.dataset.signature === signature) return;
   list.dataset.signature = signature;
   const expanded = new Set([...list.querySelectorAll('.server-report-card.is-open')].map(card => card.dataset.report));
-  const firstDraw = !list.querySelector('.server-report-card');
   const history = [...(monitoring.dailyReports ?? [])];
   if (monitoring.latestReport && !history.some(report => report.at === monitoring.latestReport.at)) history.unshift(monitoring.latestReport);
   const delivery = { local: '런처에 저장됨', sent: 'Discord 전송 완료', failed: 'Discord 전송 실패', unconfirmed: 'Discord 전송 확인 대기' };
@@ -832,7 +823,7 @@ function drawServerReports(monitoring, previous) {
     const card = make('article', '', 'server-report-card');
     card.style.setProperty('--report-index', index);
     card.dataset.report = String(report.at);
-    const open = expanded.has(card.dataset.report) || (firstDraw && index === 0);
+    const open = expanded.has(card.dataset.report);
     card.classList.toggle('is-open', open);
     const header = button('', null, 'server-report-toggle');
     header.setAttribute('aria-expanded', String(open));
@@ -951,7 +942,8 @@ function drawAiRequestStatus() {
     elapsed.textContent = (minutes ? minutes + '분 ' : '') + total % 60 + '초 경과';
   }
   if (follow) feed.scrollTop = feed.scrollHeight;
-  if (visibleRequest || wait > 0) aiStatusTimer = setTimeout(drawAiRequestStatus, wait > 0 ? Math.min(wait, 1000) : 1000);
+  drawAiBackgroundNotice();
+  if (pending || wait > 0) aiStatusTimer = setTimeout(drawAiRequestStatus, wait > 0 ? Math.min(wait, 1000) : 1000);
 }
 
 let aiManageTarget;
@@ -1284,6 +1276,45 @@ function nowNotice(element, detail, toggle) {
 
 const updateNotice = nowNotice(updateNowBar, $('update-notice-detail'), $('update-notice-toggle'));
 const musicNotice = nowNotice($('music-nowbar'), $('music-now-detail'), $('music-now-toggle'));
+const aiTaskNotice = nowNotice($('ai-task-notice'), $('ai-task-detail'), $('ai-task-toggle'));
+$('ai-task-icon').append(icon('sparkles'));
+function aiTaskIsBackground(chat) {
+  return $('ai-home').hidden || activeAiChat !== chat;
+}
+function drawAiBackgroundNotice() {
+  const task = aiRequest || aiNoticeResult;
+  if (!task || !state?.aiEmail || !aiTaskIsBackground(task.chat)) {
+    aiTaskNotice.hide();
+    return;
+  }
+  const pending = !!aiRequest;
+  const phase = { preparing:'요청 준비 중', queued:'전송 대기 중', waiting:'답변 대기 중', connected:'답변 준비 중', reasoning:'문서·요청 분석 중', writing:'답변 받는 중', saving:'대화 저장 중', stopping:'응답 중지 중' }[task.phase];
+  const text = pending ? 'AI ' + (phase || '답변 준비 중') : task.error ? 'AI 응답 실패 · 대화에서 다시 시도하세요' : task.cancelled ? 'AI 응답이 중지됐습니다' : 'AI 답변이 도착했습니다';
+  $('ai-task-title').textContent = task.chat.title;
+  $('ai-task-status').textContent = task.error || (pending ? aiPhaseLabels[task.phase] : text);
+  if ($('ai-task-text').textContent !== text) $('ai-task-text').textContent = text;
+  $('ai-task-dismiss').hidden = pending;
+  $('ai-task-notice').dataset.phase = pending ? 'pending' : task.error ? 'failed' : 'complete';
+  const elapsed = pending ? Math.floor((performance.now() - task.startedAt) / 1000) : 0;
+  $('ai-task-elapsed').textContent = pending ? (Math.floor(elapsed / 60) ? Math.floor(elapsed / 60) + '분 ' : '') + elapsed % 60 + '초' : '';
+  aiTaskNotice.show();
+}
+$('ai-task-dismiss').addEventListener('click', () => { aiNoticeResult = undefined; drawAiBackgroundNotice(); });
+$('ai-task-open').addEventListener('click', () => {
+  const task = aiRequest || aiNoticeResult;
+  if (!task) return;
+  navigate(() => {
+    if (servicePage !== 'ai') aiBackPage = servicePage;
+    settingsOpen = false;
+    servicePage = 'ai';
+    activeAiChat = task.chat;
+    aiNoticeResult = undefined;
+    showPage();
+    drawAiChat(true);
+    $('ai-title').focus();
+  });
+});
+
 new ResizeObserver(entries => {
   const height = entries[0].borderBoxSize?.[0]?.blockSize ?? updateNowBar.getBoundingClientRect().height;
   document.documentElement.style.setProperty('--update-notice-height', height + 'px');
@@ -1489,7 +1520,7 @@ function apply(next, animate = true) {
   if (previous && (previous.connected !== state.connected || previous.aiEmail !== state.aiEmail)) {
     clearTimeout(aiTitleTimer);
     aiChats = [];
-    activeAiChat = aiRequest = aiHistoryLoad = undefined;
+    activeAiChat = aiRequest = aiHistoryLoad = aiNoticeResult = undefined;
     $('ai-new-chat').disabled = false;
     $('ai-form').reset();
     drawAiChat();
@@ -1656,7 +1687,16 @@ function drawSettings() {
   $('account-user').textContent = connected ? profile.user : '';
   $('account-github').textContent = github ? '@' + github.login : '연결 안 됨';
   $('account-launcher-label').textContent = state.usageMode === 'nas' ? 'AI 채팅' : '서버 업데이터';
-  $('account-server-updater').textContent = state.aiEmail || '로그인 안 됨';
+  $('account-server-updater').textContent = state.aiEmail ? '로그인됨 · ' + state.aiEmail : state.serverRestoring ? '자동 로그인 중…' : state.serverAuthError ? '자동 로그인 확인 필요' : '로그인 안 됨';
+  $('account-server-updater').title = state.serverAuthError || '';
+  $('server-github-settings-row').hidden = !state.serverUpdaterAccount;
+  $('account-server-github').textContent = state.serverUpdaterAccount?.githubLogin ? '@' + state.serverUpdaterAccount.githubLogin : '연결 안 됨';
+  $('settings-server-github').hidden = !state.serverUpdaterAccount;
+  $('settings-server-github').textContent = state.serverUpdaterAccount?.githubLogin ? '서버 GitHub 계정 변경 · 연결 관리' : '서버 GitHub 연결';
+  $('settings-ai-login').hidden = !!state.aiEmail || !(state.connected || state.serverUpdaterAccount);
+  $('settings-ai-login').disabled = !!state.serverRestoring;
+  $('settings-ai-retry').hidden = !!state.aiEmail || !state.serverRemembered || !(state.connected || state.serverUpdaterAccount);
+  $('settings-ai-retry').disabled = !!state.serverRestoring;
   $('settings-version').textContent = state.versionLabel || '';
   $('settings-tray').checked = !!state.trayVisible;
   $('settings-launch').checked = !!state.launchAtLogin;
@@ -3441,7 +3481,7 @@ api.onAiText((id, text) => {
   const output = feed.querySelector('.ai-streaming');
   if (output) {
     const follow = aiFeedAtBottom(feed);
-    output.textContent = aiRequest.answer;
+    output.textContent = aiRequest.answer.split('```sonac-file-edits')[0];
     if (follow) feed.scrollTop = feed.scrollHeight;
   }
 });
@@ -3461,6 +3501,7 @@ $('ai-form').addEventListener('submit', async event => {
   if (!content && !attachments.length) return;
   chat.draftFiles = [];
   const message = { role: 'user', content, attachments };
+  aiNoticeResult = undefined;
   const request = aiRequest = { id: crypto.randomUUID(), chat, answer: '', phase: 'preparing', startedAt: performance.now() };
   chat.messages.push(message);
   if (chat.messages.length === 1) chat.title = (content || attachments[0].name).replace(/\s+/gu, ' ').slice(0, 45);
@@ -3471,7 +3512,10 @@ $('ai-form').addEventListener('submit', async event => {
   try {
     const answer = await api.aiChat(request.id, chat.id, content, $('ai-effort').value, attachments);
     if (aiRequest !== request) return;
-    if (answer) chat.messages.push(typeof answer === 'string' ? { role: 'assistant', content: answer } : { role: 'assistant', ...answer });
+    if (answer) {
+      chat.messages.push(typeof answer === 'string' ? { role: 'assistant', content: answer } : { role: 'assistant', ...answer });
+      if (aiTaskIsBackground(chat)) aiNoticeResult = { chat };
+    }
     else if (request.cancelledWhileQueued) {
       chat.draftFiles = attachments;
       if (activeAiChat === chat && !input.value) input.value = content;
@@ -3479,6 +3523,7 @@ $('ai-form').addEventListener('submit', async event => {
   } catch (error) {
     if (aiRequest !== request) return;
     chat.draftFiles = attachments;
+    if (aiTaskIsBackground(chat)) aiNoticeResult = { chat, error: error.message };
     if (activeAiChat === chat) {
       notice('ai-error', error.message);
       if (!input.value) input.value = content;
@@ -3494,16 +3539,29 @@ $('ai-form').addEventListener('submit', async event => {
   }
 });
 for (const [id, feature, label, glyph] of [
-  ['server-terminal', 'terminal', '터미널', 'terminal'], ['server-ai', 'ai-assistant', 'AI', 'sparkles'], ['server-mail','mail','메일','mail']
+  ['server-terminal', 'terminal', '터미널', 'terminal'], ['server-ai', 'ai-assistant', 'AI', 'sparkles'], ['server-mail', 'mail', '메일', 'mail']
 ]) {
-  const shortcut = tile(label, feature, () => activate(feature), glyph);
+  const shortcut = button('', () => activate(feature), 'server-icon-button');
   shortcut.id = id;
-  $('server-home-tiles').append(shortcut);
+  shortcut.title = label;
+  shortcut.setAttribute('aria-label', label);
+  shortcut.append(icon(glyph));
+  $('server-home-tools').append(shortcut);
 }
-$('server-monitor-toggle').append(icon('activity', '#a9c6f8'));
+for (const [id, glyph] of [['server-home-back','home'],['server-settings','sliders'],['server-home-logout','logout']]) $(id).append(icon(glyph));
+for (const [name, glyph] of [['server','dsm'],['web','activity'],['report','file']]) {
+  const tab = $('server-tab-' + name);
+  tab.querySelector('.server-tab-icon').append(icon(glyph));
+  tab.addEventListener('click', () => selectServerTab(name));
+  tab.addEventListener('keydown', event => {
+    const names = ['server','web','report'];
+    const index = names.indexOf(name);
+    const next = ['ArrowRight','ArrowDown'].includes(event.key) ? names[(index + 1) % 3] : ['ArrowLeft','ArrowUp'].includes(event.key) ? names[(index + 2) % 3] : event.key === 'Home' ? names[0] : event.key === 'End' ? names[2] : undefined;
+    if (next) { event.preventDefault(); selectServerTab(next, true); }
+  });
+}
 $('server-monitor-options-button').append(icon('sliders'));
 $('server-monitor-register').prepend(icon('add'));
-$('server-monitor-toggle').addEventListener('click', () => $('server-monitor-title').scrollIntoView({ block: 'start' }));
 $('server-monitor-options-button').addEventListener('click', () => setServerMonitoringView($('server-monitor-options-button').getAttribute('aria-expanded') !== 'true'));
 $('server-monitor-register').addEventListener('click', () => setServerRegistration($('server-monitor-register').getAttribute('aria-expanded') !== 'true'));
 $('server-monitor-cancel').addEventListener('click', () => {
@@ -3610,10 +3668,20 @@ for (const mode of ['list', 'grid']) {
   });
 }
 
-$('server-github-open').addEventListener('click', () => {
+document.body.append($('server-github-dialog'));
+function openServerGitHubSettings() {
   notice('server-github-error');
-  $('server-github-dialog').showModal();
+  if (!$('server-github-dialog').open) $('server-github-dialog').showModal();
+}
+$('server-github-open').addEventListener('click', openServerGitHubSettings);
+$('settings-server-github').addEventListener('click', openServerGitHubSettings);
+$('settings-ai-login').addEventListener('click', () => {
+  settingsOpen = false;
+  void activate('ai-assistant');
 });
+$('settings-ai-retry').addEventListener('click', busy($('settings-ai-retry'), async () => {
+  apply(await api.serverUpdaterRestore(true));
+}, error => reportSettings(error)));
 $('server-github-dialog').addEventListener('close', () => $('server-github-form').reset());
 $('server-github-token-help').addEventListener('click', () => {
   void api.openLink('serverGitHubToken')

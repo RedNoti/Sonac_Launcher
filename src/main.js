@@ -539,6 +539,7 @@ async function connect(profile, secret, otp, remember, { restoring = false, edit
     loginController = undefined;
     connecting = false;
     publish();
+    if (current?.store === store && !restoringLogin) void restoreServerSession(true).catch(() => {});
   }
 }
 
@@ -574,6 +575,7 @@ async function restore() {
   } finally {
     restoringLogin = false;
     publish();
+    if (current?.nas === nas) void restoreServerSession(true).catch(() => {});
   }
 }
 
