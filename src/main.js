@@ -17,8 +17,9 @@ const { origin, createPreview, clearPreview, compatibleVideo, serve } = require(
 const { createUpdater, windowsInstallNotice } = require('./updates/updater');
 const { signInWithEmail, refreshLauncherSession } = require('./auth/launcher-auth');
 const exaone = require('./ai/exaone');
-const { withAttachments, fileLimit, textLimit, attachmentLimit } = require('./ai/ai-attachments');
+const { fileLimit, textLimit, attachmentLimit } = require('./ai/ai-attachments');
 const aiFiles = require('./ai/ai-file-edits');
+const { chatContext } = require('./ai/ai-context');
 const { scanMediaFolders, musicTags, musicStreamTags, coverFile, readArtwork } = require('./media/music-library');
 const reports = require('./server/server-reports');
 const deployment = require('./server/server-deployment');
@@ -104,7 +105,6 @@ let serverAuthError = '';
 let pendingUsageMode;
 let pendingUsageFeatures;
 let aiChatJob;
-let aiTitleJob;
 let aiHistoryWrite;
 let aiManageChatBusy = false;
 
@@ -662,7 +662,6 @@ async function logout({ forget = false, pauseAutoLogin = false } = {}) {
     if (saved) saved.remembered = null;
   }
   aiChatJob?.abort();
-  aiTitleJob?.controller.abort();
   connection.abort.abort(new Error('로그아웃했습니다.'));
   void clearPreview();
   closePrompt();
@@ -1512,7 +1511,6 @@ async function serverUpdaterLogout({ forget = false } = {}) {
   if (!session) return serverEnding;
   serverSession = undefined;
   aiChatJob?.abort();
-  aiTitleJob?.controller.abort();
   if (!current) closeTerminal();
   stopServerMonitoring(session);
   session.abort.abort();
@@ -1774,9 +1772,6 @@ function registerHandlers() {
     }
     aiManageChatBusy = true;
     try {
-      const titleJob = aiTitleJob;
-      titleJob?.controller.abort();
-      await titleJob?.task.catch(() => {});
       if (needAiAccount() !== account) throw new Error('AI 채팅에 다시 로그인하세요.');
       const history = account.chatHistory;
       const index = history?.chats?.findIndex(chat => chat.id === id) ?? -1;
@@ -1873,9 +1868,6 @@ function registerHandlers() {
       }
     };
     try {
-      const titleJob = aiTitleJob;
-      titleJob?.controller.abort();
-      await titleJob?.task.catch(() => {});
       if (controller.signal.aborted || (current || serverSession) !== account || !serverSession) return null;
       const history = account.chatHistory;
       const chats = history?.chats;
@@ -1892,12 +1884,7 @@ function registerHandlers() {
         ...(canonical.length ? { attachments: canonical } : {}) };
       const turns = [...(previous?.messages.slice(-30) ?? []), message];
       const allowedIds = new Set(turns.flatMap(turn => [...(turn.attachments || []), ...(turn.files || [])]).map(file => file.id).filter(Boolean));
-      const context = turns
-        .map(turn => ({ role: turn.role, content: withAttachments(turn) }));
-      const contextLimit = 180000 - (allowedIds.size ? aiFiles.editingPrompt.length : 0);
-      while (context.length > 1 && context.reduce((length, turn) => length + turn.content.length, 0) > contextLimit) context.splice(0, 2);
-      if (context[0]?.content.length > contextLimit) throw new Error('첨부 내용을 한 번에 보낼 수 없습니다. 파일 수나 내용을 줄여 다시 보내세요.');
-      if (allowedIds.size) context.unshift({ role: 'system', content: aiFiles.editingPrompt });
+      const context = chatContext(turns, allowedIds.size ? aiFiles.editingPrompt : '');
       let partial = '';
       const result = await exaone.queuedChat(aiConnection, context, effort, controller.signal, text => {
         partial += text;
@@ -1924,6 +1911,7 @@ function registerHandlers() {
           ...previous,
           id: chatId,
           title: previous?.title ?? (message.content || message.attachments?.[0]?.name || '새 대화').replace(/\s+/gu, ' ').slice(0, 45),
+          summarized: true,
           messages: [...(previous?.messages ?? []), message, { role: 'assistant', ...response }]
         };
         const next = chats.slice();
@@ -1948,28 +1936,16 @@ function registerHandlers() {
     const chat = chats?.[index];
     if (!chat) return null;
     if (chat.summarized) return chat.title;
-    if (aiChatJob || aiTitleJob || aiManageChatBusy || account.rateLimit?.retryAt > Date.now() ||
-        !chat.messages.some(message => message.role === 'assistant')) return null;
-    const controller = new AbortController();
-    const job = aiTitleJob = { controller };
-    job.task = (async () => {
-      const connection = await aiConnection();
-      const title = await exaone.summarizeTitle(connection, chat.messages, controller.signal, rateLimit => {
-        if (controller.signal.aborted || (current || serverSession) !== account || !serverSession) return;
-        account.rateLimit = rateLimit;
-        publish();
-      });
-      if (!title || controller.signal.aborted || (current || serverSession) !== account || !serverSession || quitting) return null;
-      const next = chats.slice();
-      next[index] = { ...chat, title, summarized: true };
-      await saveAiHistory(history, next);
-      return (current || serverSession) === account && !!serverSession ? title : null;
-    })();
-    try {
-      return await job.task;
-    } finally {
-      aiTitleJob = undefined;
-    }
+    if (aiChatJob || aiManageChatBusy || !chat.messages.some(message => message.role === 'assistant')) return null;
+    // A local title avoids a second model request competing with the next answer.
+    const first = chat.messages.find(message => message.role === 'user');
+    const title = Array.from((first?.content || first?.attachments?.[0]?.name || '새 대화').replace(/\s+/gu, ' ').trim()).slice(0, 45).join('');
+    const next = chats.slice();
+    next[index] = { ...chat, title, summarized: true };
+    aiManageChatBusy = true;
+    try { await saveAiHistory(history, next); }
+    finally { aiManageChatBusy = false; }
+    return (current || serverSession) === account && !!serverSession ? title : null;
   });
   bind('aiCancel', () => { needAiAccount(); aiChatJob?.abort(); });
   bind('serverFileAdd', async input => {
@@ -3141,7 +3117,6 @@ function registerHandlers() {
 
 async function finishQuit() {
   aiChatJob?.abort();
-  aiTitleJob?.controller.abort();
   await aiHistoryWrite?.catch(() => {});
   try {
     if (restartForUpdate) await updater?.install(true);

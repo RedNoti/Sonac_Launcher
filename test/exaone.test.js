@@ -246,3 +246,41 @@ test('cancelling a budget expansion never sends the second request', async t => 
     { maxTokens: 32768, expansionLimit: 65536, onPhase(phase) { if (phase === 'expanding') controller.abort(); } }), { name: 'AbortError' });
   assert.equal(calls, 1);
 });
+
+test('relay keepalives do not hide the absence of actual model progress', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let stream;
+  t.mock.method(undici, 'fetch', async () => new Response(new ReadableStream({ start(controller) { stream = controller; } }), { headers: { 'content-type': 'text/event-stream' } }));
+  const request = chat(relayEndpoint('https://relay.example.test'), messages, 'low', new AbortController().signal, () => {}, () => {});
+  const rejection = assert.rejects(request, /실제 추론·답변 데이터/u);
+  await nextTurn();
+  const encoder = new TextEncoder();
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(60000);
+    stream.enqueue(encoder.encode(': relay keepalive\n\n'));
+    await nextTurn();
+  }
+  t.mock.timers.tick(60000);
+  await rejection;
+});
+
+test('a stalled reasoning stream times out even when the relay remains connected', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let stream;
+  const phases = [];
+  t.mock.method(undici, 'fetch', async () => new Response(new ReadableStream({ start(controller) { stream = controller; } }), { headers: { 'content-type': 'text/event-stream' } }));
+  const request = chat(relayEndpoint('https://relay.example.test'), messages, 'max', new AbortController().signal, () => {}, () => {}, { onPhase: phase => phases.push(phase) });
+  const rejection = assert.rejects(request, /실제 추론·답변 데이터/u);
+  await nextTurn();
+  const encoder = new TextEncoder();
+  stream.enqueue(encoder.encode('data: {"relay":{"stage":"upstream"}}\n\ndata: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}\n\n'));
+  await nextTurn();
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(30000);
+    stream.enqueue(encoder.encode(': relay keepalive\n\n'));
+    await nextTurn();
+  }
+  t.mock.timers.tick(30000);
+  await rejection;
+  assert.deepEqual(phases, ['relayed', 'connected', 'reasoning']);
+});

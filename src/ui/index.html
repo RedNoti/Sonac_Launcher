@@ -233,9 +233,9 @@
           <textarea name="message" aria-label="메시지" placeholder="메시지를 입력하세요" rows="1" maxlength="12000"></textarea>
           <div class="ai-compose-actions">
             <select id="ai-effort" aria-label="K-EXAONE 2.5 추론 강도" title="추론 강도">
-              <option value="low">낮음</option>
+              <option value="low" selected title="일상 질문 · 빠른 응답">낮음</option>
               <option value="high">높음</option>
-              <option value="max" selected>최대</option>
+              <option value="max" title="긴 추론 · 답변이 오래 걸릴 수 있습니다">최대</option>
             </select>
             <button id="ai-send" class="primary" type="submit" aria-label="보내기" title="보내기" disabled></button>
             <button id="ai-stop" type="button" aria-label="응답 중지" title="응답 중지" hidden></button>

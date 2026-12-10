@@ -895,6 +895,7 @@ const aiPhaseLabels = {
   preparing: '이전 대화와 요청을 준비하는 중…',
   queued: '전송 대기 중 · 요청이 가능해지면 자동으로 보냅니다.',
   waiting: 'EXAONE에 요청을 보내고 응답을 기다리는 중…',
+  relayed: 'AI 백엔드에 연결됨 · EXAONE 응답을 기다리는 중…',
   connected: 'EXAONE에 연결됨 · 추론 또는 답변을 기다리는 중…',
   reasoning: 'EXAONE이 요청을 분석하고 답변을 구상하는 중…',
   expanding: 'AI 추론이 길어져 생성 한도를 늘려 다시 요청하는 중…',
@@ -926,6 +927,7 @@ function drawAiRequestStatus() {
   if (visibleRequest) {
     message = visibleRequest.phase === 'queued' && wait > 0
       ? '전송 대기 중 · 약 ' + duration + ' 후 자동으로 보냅니다.' : aiPhaseLabels[visibleRequest.phase];
+    if (visibleRequest.phase === 'reasoning' && visibleRequest.effort === 'max') message = '최대 추론으로 분석 중 · 빠른 답변은 추론 강도 ‘낮음’을 사용하세요.';
   } else if (pending) {
     message = aiRequest.phase === 'queued' ? '다른 대화의 메시지가 전송 대기 중…' : '다른 대화에서 답변을 받는 중…';
   }
@@ -940,7 +942,8 @@ function drawAiRequestStatus() {
   if (visibleRequest) {
     const total = Math.floor((performance.now() - visibleRequest.startedAt) / 1000);
     const minutes = Math.floor(total / 60);
-    elapsed.textContent = (minutes ? minutes + '분 ' : '') + total % 60 + '초 경과';
+    const idle = visibleRequest.lastDataAt === undefined ? undefined : Math.floor((performance.now() - visibleRequest.lastDataAt) / 1000);
+    elapsed.textContent = (minutes ? minutes + '분 ' : '') + total % 60 + '초 경과' + (idle === undefined ? '' : idle < 5 ? ' · 진행 수신 중' : ' · 진행 수신 ' + idle + '초 전');
   }
   if (follow) feed.scrollTop = feed.scrollHeight;
   drawAiBackgroundNotice();
@@ -1289,7 +1292,7 @@ function drawAiBackgroundNotice() {
     return;
   }
   const pending = !!aiRequest;
-  const phase = { preparing:'요청 준비 중', expanding:'생성 한도 확대 중', queued:'전송 대기 중', waiting:'답변 대기 중', connected:'답변 준비 중', reasoning:'문서·요청 분석 중', writing:'답변 받는 중', saving:'대화 저장 중', stopping:'응답 중지 중' }[task.phase];
+  const phase = { preparing:'요청 준비 중', relayed:'AI 백엔드 연결됨', expanding:'생성 한도 확대 중', queued:'전송 대기 중', waiting:'답변 대기 중', connected:'답변 준비 중', reasoning:'문서·요청 분석 중', writing:'답변 받는 중', saving:'대화 저장 중', stopping:'응답 중지 중' }[task.phase];
   const text = pending ? 'AI ' + (phase || '답변 준비 중') : task.error ? 'AI 응답 실패 · 대화에서 다시 시도하세요' : task.cancelled ? 'AI 응답이 중지됐습니다' : 'AI 답변이 도착했습니다';
   $('ai-task-title').textContent = task.chat.title;
   $('ai-task-status').textContent = task.error || (pending ? aiPhaseLabels[task.phase] : text);
@@ -3468,10 +3471,12 @@ $('ai-stop').addEventListener('click', async () => {
 api.onAiPhase((id, phase) => {
   if (aiRequest?.id !== id || aiRequest.phase === 'stopping' || !Object.hasOwn(aiPhaseLabels, phase)) return;
   aiRequest.phase = phase;
+  if (phase === 'reasoning') aiRequest.lastDataAt = performance.now();
   drawAiRequestStatus();
 });
 api.onAiText((id, text) => {
   if (aiRequest?.id !== id) return;
+  aiRequest.lastDataAt = performance.now();
   const firstText = !aiRequest.answer.trim();
   aiRequest.answer += text;
   if (firstText && aiRequest.phase !== 'stopping') {
@@ -3503,7 +3508,7 @@ $('ai-form').addEventListener('submit', async event => {
   chat.draftFiles = [];
   const message = { role: 'user', content, attachments };
   aiNoticeResult = undefined;
-  const request = aiRequest = { id: crypto.randomUUID(), chat, answer: '', phase: 'preparing', startedAt: performance.now() };
+  const request = aiRequest = { id: crypto.randomUUID(), chat, effort: $('ai-effort').value, answer: '', phase: 'preparing', startedAt: performance.now() };
   chat.messages.push(message);
   if (chat.messages.length === 1) chat.title = (content || attachments[0].name).replace(/\s+/gu, ' ').slice(0, 45);
   clearTimeout(aiTitleTimer);
@@ -3511,7 +3516,7 @@ $('ai-form').addEventListener('submit', async event => {
   notice('ai-error');
   drawAiChat(true);
   try {
-    const answer = await api.aiChat(request.id, chat.id, content, $('ai-effort').value, attachments);
+    const answer = await api.aiChat(request.id, chat.id, content, request.effort, attachments);
     if (aiRequest !== request) return;
     if (answer) {
       chat.messages.push(typeof answer === 'string' ? { role: 'assistant', content: answer } : { role: 'assistant', ...answer });

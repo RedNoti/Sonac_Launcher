@@ -71,13 +71,19 @@ async function chat(connection, messages, effort, signal, onText, onRateLimit, {
   const headers = { 'Content-Type': 'application/json' };
   if (!usingRelay) headers.Authorization = 'Bearer ' + connection;
   else if (connection.idToken) headers.Authorization = 'Bearer ' + connection.idToken;
-  let timer;
+  let timer, progressTimer;
   const startTimer = (delay, message) => {
     clearTimeout(timer);
     timer = setTimeout(() => timeout.abort(new Error(message)), delay);
   };
+  const progressError = 'EXAONE의 실제 추론·답변 데이터가 오지 않아 대기 시간이 초과되었습니다. 연결 유지 신호만으로는 응답 진행을 확인할 수 없습니다.';
+  const progress = () => {
+    clearTimeout(progressTimer);
+    progressTimer = setTimeout(() => timeout.abort(new Error(progressError)), streamTimeout);
+  };
   try {
     startTimer(responseTimeout, responseError);
+    progressTimer = setTimeout(() => timeout.abort(new Error(progressError)), responseTimeout);
     const response = await httpsFetch(usingRelay ? relay : 'https://api.exaone.ai/v1/chat/completions', {
       method: 'POST', redirect: 'error',
       headers,
@@ -88,7 +94,7 @@ async function chat(connection, messages, effort, signal, onText, onRateLimit, {
       signal: requestSignal
     });
     return await readChatResponse(response, requestSignal, onText, onRateLimit, onPhase, usingRelay,
-      () => startTimer(streamTimeout, streamError));
+      () => startTimer(streamTimeout, streamError), progress);
   } catch (error) {
     if (requestSignal.aborted) throw requestSignal.reason;
     switch (error.cause?.code) {
@@ -104,6 +110,7 @@ async function chat(connection, messages, effort, signal, onText, onRateLimit, {
     }
   } finally {
     clearTimeout(timer);
+    clearTimeout(progressTimer);
   }
 }
 
@@ -150,7 +157,7 @@ async function queuedChat(connect, messages, effort, signal, onText, onRateLimit
   }
 }
 
-async function readChatResponse(response, signal, onText, onRateLimit, onPhase, usingRelay, refreshTimeout) {
+async function readChatResponse(response, signal, onText, onRateLimit, onPhase, usingRelay, refreshTimeout, refreshProgress) {
   const quota = rateLimit(response);
   onRateLimit(quota);
   if (!response.ok || !response.body) {
@@ -194,14 +201,15 @@ async function readChatResponse(response, signal, onText, onRateLimit, onPhase, 
   const source = Readable.fromWeb(response.body, { signal });
   const lines = createInterface({ input: source, crlfDelay: Infinity });
   refreshTimeout();
-  // Reasoning and keepalive data also count as stream activity.
+  // Keepalives prove the connection is alive; only model data proves AI progress.
   source.on('data', refreshTimeout);
   let answer = '';
   let tokens;
   let finished = false;
   let reasoning = false;
+  let lastReasoningPhase = 0;
   try {
-    onPhase('connected');
+    onPhase(usingRelay ? 'relayed' : 'connected');
     for await (const line of lines) {
       if (!line.startsWith('data:')) continue;
       const data = line.slice(5).trimStart();
@@ -209,6 +217,7 @@ async function readChatResponse(response, signal, onText, onRateLimit, onPhase, 
       const chunk = JSON.parse(data);
       if (chunk.error) throw (usingRelay && relayFailure(chunk.error)) || new Error('EXAONE 응답 중 오류가 발생했습니다.');
       if (usingRelay && chunk.relay?.rateHeaders) onRateLimit(rateLimit({ status: 200, headers: new Headers(chunk.relay.rateHeaders) }));
+      if (usingRelay && chunk.relay?.stage === 'upstream') onPhase('connected');
       if (isCount(chunk.usage?.total_tokens)) tokens = chunk.usage.total_tokens;
       const choice = chunk.choices?.[0];
       if (choice?.finish_reason === 'length') {
@@ -218,12 +227,17 @@ async function readChatResponse(response, signal, onText, onRateLimit, onPhase, 
         throw error;
       }
       if (choice?.finish_reason) finished = true;
-      if (!answer && !reasoning && typeof choice?.delta?.reasoning_content === 'string' && choice.delta.reasoning_content) {
-        reasoning = true;
-        onPhase('reasoning');
+      if (typeof choice?.delta?.reasoning_content === 'string' && choice.delta.reasoning_content) {
+        refreshProgress();
+        if (!answer && (!reasoning || Date.now() - lastReasoningPhase >= 1000)) {
+          reasoning = true;
+          lastReasoningPhase = Date.now();
+          onPhase('reasoning');
+        }
       }
       const text = choice?.delta?.content;
       if (typeof text !== 'string' || !text) continue;
+      refreshProgress();
       if (answer.length + text.length > 64000) throw new Error('EXAONE 응답이 너무 깁니다.');
       answer += text;
       onText(text);
