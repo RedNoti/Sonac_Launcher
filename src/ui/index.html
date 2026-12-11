@@ -361,8 +361,8 @@
           <input name="name" aria-label="서비스 이름" placeholder="서비스 이름" maxlength="48" required>
           <input name="url" aria-label="상태 확인 주소" type="url" placeholder="https://example.com/health" maxlength="2048" required>
           <label class="server-monitor-paths">필수 점검 경로 <span class="work-meta">선택 · 같은 도메인, 최대 5개</span><textarea name="paths" rows="3" maxlength="8192" placeholder="/about&#10;/contact"></textarea></label>
-          <label class="check server-monitor-paths"><input name="autoLinks" type="checkbox" checked>HTML에 포함된 같은 도메인 링크도 확인 (전체 최대 6개 경로)</label>
-          <p class="work-meta server-monitor-paths">HTTP 응답과 인증서를 확인합니다. JavaScript로 생성되는 메뉴나 로그인·결제 동작은 자동 검증하지 않습니다. SPA의 /about 같은 중요 경로는 위에 직접 추가하세요.</p>
+          <label class="check server-monitor-paths"><input name="autoLinks" type="checkbox" checked>사이트 메뉴 자동 탐색 (JavaScript 메뉴 포함 · 전체 최대 20개 경로)</label>
+          <p class="work-meta server-monitor-paths">메뉴에 연결된 같은 도메인 페이지를 자동으로 찾아 직접 접속을 확인합니다. 메뉴에 없는 주소만 위에 추가하세요. 로그인·결제 기능 자체는 검증하지 않습니다.</p>
           <button type="submit" class="primary">추가</button>
           <button id="server-monitor-cancel" type="button">취소</button>
         </form>

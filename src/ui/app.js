@@ -583,6 +583,7 @@ function drawServerHome(previous) {
     $('server-github-repo').firstElementChild.value = '';
   }
   const githubLogin = account?.githubLogin;
+  if (account?.restartError !== previous?.restartError) notice('server-home-error', account?.restartError, true);
   $('server-github-open').textContent = githubLogin ? 'GitHub · @' + githubLogin : 'GitHub 연결';
   $('server-github-account').textContent = githubLogin ? '연결된 계정 @' + githubLogin : '';
   $('server-github-disconnect').hidden = !githubLogin;
@@ -798,7 +799,7 @@ function drawServerMonitoring(monitoring, previous) {
     const checking = serverSiteChecks.has('*') || serverSiteChecks.has(target.id) || !!monitoring.checking && !serverSiteChecks.size;
     row.dataset.tone = checking ? 'checking' : serverDashboardSummary({ monitoring }).siteTone(target);
     row.setAttribute('aria-busy', String(checking));
-    const issue = { timeout: '재시도 후 시간 초과', network: '연결 실패', dns: '도메인 확인 실패', refused: '연결 거부', tls: '인증서 오류', tlsHostname: '인증서 도메인 불일치', errorPage: '오류 페이지 응답', nasDefault: 'NAS 기본 페이지 응답', redirect: '리디렉션 오류', routeRedirect: '경로가 홈으로 전환됨', serviceError: '서버 오류 보고', invalidResponse: '응답 형식 오류' }[target.latest?.issue] ||
+    const issue = { timeout: '재시도 후 시간 초과', network: '연결 실패', dns: '도메인 확인 실패', refused: '연결 거부', tls: '인증서 오류', tlsHostname: '인증서 도메인 불일치', errorPage: '오류 페이지 응답', nasDefault: 'NAS 기본 페이지 응답', redirect: '리디렉션 오류', routeRedirect: '경로가 홈으로 전환됨', serviceError: '서버 오류 보고', invalidResponse: '응답 형식 오류', menuDiscovery: '메뉴 탐색 실패 · HTTP만 확인' }[target.latest?.issue] ||
       (target.latest?.httpStatus && (target.latest.httpStatus < 200 || target.latest.httpStatus >= 300) ? 'HTTP ' + target.latest.httpStatus : '상태 점검 오류');
     row.querySelector('.server-site-result').textContent = checking ? '확인 중…' : status === 'down' ? issue :
       [labels[status === 'healthy' && latencyMs > 3000 ? 'degraded' : status] ?? '확인 대기', Number.isFinite(latencyMs) ? latencyMs + 'ms' : ''].filter(Boolean).join(' · ');
@@ -810,6 +811,8 @@ function drawServerMonitoring(monitoring, previous) {
       'HTTP 확인 결과이며 JavaScript·로그인·결제 기능 전체의 정상 여부는 보장하지 않습니다.'
     ].filter(Boolean).join('\n') : '';
     if (evidence?.recovered && status === 'healthy') row.querySelector('.server-site-result').textContent += ' · 재시도 후 회복';
+    if (evidence?.issue === 'menuDiscovery') row.querySelector('.server-site-result').textContent = issue;
+    else if (evidence?.discovery?.status === 'ready') row.querySelector('.server-site-result').textContent += ' · ' + evidence.checks.length + '개 경로';
     if (!checking && evidence?.status === 'healthy' && Date.now() - evidence.at > 180000) row.querySelector('.server-site-result').textContent = '최근 확인 없음 · ' + shortDate.format(evidence.at);
     row.querySelector('.server-site-latency span').style.width = (checking ? 0 : status === 'down' ? 100 :
       Number.isFinite(latencyMs) ? Math.min(100, Math.max(0, latencyMs / 15)) : 0) + '%';

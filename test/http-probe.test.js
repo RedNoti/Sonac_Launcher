@@ -107,3 +107,15 @@ test('HTTP 200 does not mask explicit JSON errors or a truncated JSON response',
     assert.match(result.issue, /serviceError|invalidResponse/);
   }
 });
+
+test('rendered SPA menu routes are checked directly and discovery failure is not called fully healthy', async t => {
+  const calls = [];
+  t.mock.method(undici, 'fetch', async url => { calls.push(url.pathname); return html('<title>Site</title>', url.pathname === '/' ? 200 : 404); });
+  const observed = await reports.probeTarget(target([], true), signal(), { ...settings,
+    discoverLinks: async () => ({ links: ['https://example.test/about'], at: Date.now() }) });
+  assert.deepEqual(calls, ['/', '/about', '/about']);
+  assert.equal(observed.status, 'down'); assert.equal(observed.discovery.status, 'ready');
+  const failed = await reports.probeTarget(target([], true), signal(), { ...settings,
+    discoverLinks: async () => { throw Error('Browser unavailable'); } });
+  assert.equal(failed.status, 'degraded'); assert.equal(failed.issue, 'menuDiscovery');
+});

@@ -22,7 +22,9 @@ const aiFiles = require('./ai/ai-file-edits');
 const { chatContext } = require('./ai/ai-context');
 const { scanMediaFolders, musicTags, musicStreamTags, coverFile, readArtwork } = require('./media/music-library');
 const reports = require('./server/server-reports');
+const discoverSiteMenu = require('./server/menu-discovery').createMenuDiscovery({ BrowserWindow, session });
 const deployment = require('./server/server-deployment');
+const updateResume = require('./server/update-resume');
 const { confirmOperation, skipExtractionConfirmation } = require('./nas/file-confirmations');
 const { normalizeSelection, savedFeatures, modeForFeatures } = require('./app/usage-features');
 const terminalBackup = require('./terminal/terminal-command-backup');
@@ -247,6 +249,7 @@ function status() {
     serverUpdaterAccount: session && serverModeEnabled() ? {
       email: session.email,
       githubLogin: serverGitHubAccount(session)?.login,
+      restartError: session.restartError,
       files: (Object.hasOwn(db.serverFiles ?? {}, session.uid) ? db.serverFiles[session.uid] : []).map(file => ({
         id: file.id, name: file.name, url: file.url, installed: file.deployment?.tag, updatedAt: file.deployment?.updatedAt,
         updating: session.deployments.get(file.id)?.operation === 'downloading',
@@ -1267,6 +1270,35 @@ async function stopDeployments(session) {
   }));
 }
 
+async function resumeUpdatedServers(session) {
+  if (!serverModeEnabled() || serverSession !== session || !db.updateServerResume) return;
+  const plan = db.updateServerResume;
+  const selection = updateResume.resumeSelection(plan, monitoringBinding(session), serverFiles());
+  if (!selection.consume) return;
+  delete db.updateServerResume;
+  // Consume durably before executing: a failed launch must never become a restart loop.
+  try { await persist(); }
+  catch (error) { db.updateServerResume = plan; throw error; }
+  for (const entry of selection.entries) {
+    if (serverSession !== session || session.abort.signal.aborted || quitting) return;
+    const project = serverProject(entry.id);
+    if (project.runtime.child || project.runtime.task) continue;
+    try {
+      await runServerOperation(project.runtime, 'starting', async () => {
+        const spec = await deployment.launchSpec(path.join(project.root, entry.version));
+        session.abort.signal.throwIfAborted();
+        deployment.appendLog(project.runtime, '\n[런처] 업데이트 전 실행 상태를 복원합니다.\n');
+        await startDeployment(project, spec);
+      });
+    } catch (error) {
+      project.runtime.phase = 'failed';
+      deployment.appendLog(project.runtime, '\n[런처] 자동 재시작 실패 · ' + displayError(error) + '\n');
+      session.restartError = '일부 서버를 자동 재시작하지 못했습니다. 서버 카드의 로그를 확인하세요.';
+    }
+    publish();
+  }
+}
+
 async function deployRelease(project, assetId) {
   const { session, file, runtime, root, data } = project;
   const signal = session.abort.signal;
@@ -1370,7 +1402,7 @@ function serverMonitoringStatus(session) {
     deliveryEnabled: settings.deliveryEnabled ?? wrapped(settings.webhook), dailyReports: settings.dailyReports,
     targets: settings.targets.map(({ id, name, url, paths, autoLinks, latest }) => ({ id, name, url, paths, autoLinks,
       latest: latest && { status: latest.status, at: latest.at, latencyMs: latest.latencyMs, httpStatus: latest.httpStatus, issue: latest.issue,
-        url: latest.url, attempts: latest.attempts, recovered: latest.recovered, checks: latest.checks, expectedChecks: latest.expectedChecks, scope: latest.scope } })),
+        url: latest.url, attempts: latest.attempts, recovered: latest.recovered, checks: latest.checks, expectedChecks: latest.expectedChecks, scope: latest.scope, discovery: latest.discovery } })),
     checking: !!session.monitor?.poll, latestReport: settings.latestReport, error: session.monitor?.error || ''
   };
 }
@@ -1403,7 +1435,7 @@ async function persistMonitoringChange(session, rollback) {
   return status();
 }
 
-async function runServerMonitoring(session, runtime, targetId) {
+async function runServerMonitoring(session, runtime, targetId, forceDiscovery = false) {
   const { signal } = runtime;
   if (runtime.poll || signal.aborted || session.expiresAt <= Date.now() || !net.isOnline()) return;
   const settings = monitoringSettings(session);
@@ -1412,7 +1444,8 @@ async function runServerMonitoring(session, runtime, targetId) {
   runtime.poll = true;
   publish();
   try {
-    const checks = await Promise.all(targets.map(async target => [target, await reports.probeTarget(target, signal)]));
+    const checks = await Promise.all(targets.map(async target => [target, await reports.probeTarget(target, signal,
+      { discoverLinks: (url, active) => discoverSiteMenu(url, active, { force: forceDiscovery }) })]));
     signal.throwIfAborted();
     for (const [target, observation] of checks) {
       const incident = reports.recordObservation(target, observation);
@@ -1603,7 +1636,14 @@ function activateServerSession(session, firebaseConfig, remember, signal) {
   session.remember = remember;
   serverSession = session;
   scheduleServerRefresh(session);
-  if (serverModeEnabled()) startServerMonitoring(session);
+  void resumeUpdatedServers(session).catch(() => {
+    session.restartError = '서버 재시작 정보를 복원하지 못했습니다. 서버를 직접 실행하세요.';
+  }).finally(() => {
+    if (serverSession === session) {
+      if (serverModeEnabled()) startServerMonitoring(session);
+      publish();
+    }
+  });
   publish();
 }
 
@@ -2071,7 +2111,7 @@ function registerHandlers() {
     if (targetId !== undefined && !monitoringSettings(session).targets.some(target => target.id === targetId)) {
       throw new Error('등록된 서비스를 선택하세요.');
     }
-    if (session.monitor) await runServerMonitoring(session, session.monitor, targetId);
+    if (session.monitor) await runServerMonitoring(session, session.monitor, targetId, true);
     return status();
   });
   bind('serverMonitorSettings', async input => {
@@ -2168,7 +2208,8 @@ function registerHandlers() {
       const deadline = new Promise((_, reject) => {
         restartTimeout = setTimeout(() => reject(new Error('동기화 또는 파일 작업이 진행 중입니다. 끝난 뒤 다시 시작하세요.')), 20000);
       });
-      const remaining = () => [syncJob, layoutJob, ...pendingOperations, ...areaJobs.values()].filter(Boolean);
+      const remaining = () => [syncJob, layoutJob, ...pendingOperations, ...areaJobs.values(),
+        ...(serverSession ? [...serverSession.deployments.values()].map(runtime => runtime.task) : [])].filter(Boolean);
       for (let jobs = remaining(); !quitting && jobs.length; jobs = remaining()) {
         await Promise.race([Promise.allSettled(jobs), deadline]);
       }
@@ -3134,9 +3175,17 @@ async function finishQuit() {
   aiChatJob?.abort();
   await aiHistoryWrite?.catch(() => {});
   try {
-    if (restartForUpdate) await updater?.install(true);
+    if (restartForUpdate) {
+      const plan = serverSession && updateResume.runningServers(monitoringBinding(serverSession), db.serverFiles?.[serverSession.uid] ?? [], serverSession.deployments);
+      if (plan) db.updateServerResume = plan;
+      else delete db.updateServerResume;
+      await persist();
+      await updater?.install(true);
+    }
   } catch (error) {
     if (restartForUpdate) {
+      delete db.updateServerResume;
+      await persist().catch(() => {});
       quitting = false;
       restartForUpdate = false;
       applyingUpdate = false;
@@ -3207,7 +3256,9 @@ if (!app.requestSingleInstanceLock()) {
       app.dock.setIcon(path.join(__dirname, 'ui', 'assets', 'dock.png'));
     }
     if (db.usageMode === 'server') void restoreServerSession().catch(() => {});
-    else void restore().catch(() => {});
+    else void restore().catch(() => {}).finally(() => {
+      if (db.updateServerResume && serverModeEnabled()) void restoreServerSession(true).catch(() => {});
+    });
     await prepareWindowsIcon();
     if(process.platform==='win32'){screen.on('display-metrics-changed',scheduleWindowsIconRefresh);powerMonitor.on('resume',scheduleWindowsIconRefresh);}
     installTray();

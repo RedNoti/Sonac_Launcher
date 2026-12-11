@@ -57,9 +57,9 @@ async function content(response, url, parseTelemetry, signal) {
         /\.(?:png|jpg|jpeg|svg|gif|pdf|zip|mp4|mp3|css|js)$/iu.test(next.pathname) ||
         /\/(?:logout|signout|delete|remove|webapi|webman|admin)(?:[/.]|$)/iu.test(next.pathname)) continue;
     if (next.href !== url && !links.includes(next.href)) links.push(next.href);
-    if (links.length === 5) break;
+    if (links.length === 20) break;
   }
-  return { issue: errorPage ? 'errorPage' : nasDefault ? 'nasDefault' : undefined, links, scope: 'http' };
+  return { issue: errorPage ? 'errorPage' : nasDefault ? 'nasDefault' : undefined, links, scope: 'http', html: true };
 }
 
 async function probeHttp(url, signal, parseTelemetry, { timeoutMs = 20000, retryDelayMs = 1500 } = {}) {
@@ -92,7 +92,7 @@ async function probeHttp(url, signal, parseTelemetry, { timeoutMs = 20000, retry
         active.throwIfAborted();
         last = { status: !response.ok || payload.issue ? 'down' : payload.details?.status || 'healthy',
           httpStatus: response.status, latencyMs: Date.now() - started, details: payload.details ?? null,
-          issue: payload.issue, links: payload.links || [], finalUrl: address.origin + address.pathname, scope: payload.details ? 'telemetry' : 'http' };
+          issue: payload.issue, links: payload.links || [], html: payload.html === true, finalUrl: address.origin + address.pathname, scope: payload.details ? 'telemetry' : 'http' };
         break;
       }
     } catch (error) {

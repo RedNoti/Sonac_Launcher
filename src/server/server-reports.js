@@ -51,6 +51,7 @@ async function probeTarget(target, signal, options = {}) {
   const active = AbortSignal.any([signal, budget]);
   const urls = [...new Set([target.url, ...additionalPaths(target.url, target.paths).map(path => new URL(path, target.url).href)])];
   const checks = [];
+  let discovery;
   for (let index = 0; index < urls.length; index++) {
     let result;
     try { result = await probeHttp(urls[index], active, telemetry, options); }
@@ -61,8 +62,16 @@ async function probeTarget(target, signal, options = {}) {
     }
     checks.push(result);
     if (index === 0 && result.status === 'healthy' && target.autoLinks !== false) {
-      for (const link of result.links || []) {
-        if (urls.length === 6) break;
+      let links = result.links || [];
+      if (result.html && options.discoverLinks) {
+        try { discovery = { ...await options.discoverLinks(target.url, active), status: 'ready' }; links = discovery.links; }
+        catch {
+          signal.throwIfAborted();
+          discovery = { status: 'failed', links: [], at: Date.now() };
+        }
+      }
+      for (const link of links) {
+        if (urls.length >= 20) break;
         if (!urls.includes(link)) urls.push(link);
       }
     }
@@ -71,6 +80,8 @@ async function probeTarget(target, signal, options = {}) {
   const worst = checks.find(check => check.status === 'down') || checks.find(check => check.status === 'degraded') || checks[0];
   const { links, ...observation } = worst;
   return { ...observation, at: Date.now(), details: worst.details || checks[0].details || null,
+    ...(discovery?.status === 'failed' && worst.status === 'healthy' ? { status: 'degraded', issue: 'menuDiscovery' } : {}),
+    discovery: discovery && { status: discovery.status, at: discovery.at, count: discovery.links.length },
     checks: checks.map(({ links, details, ...check }) => check), expectedChecks: urls.length,
     recovered: checks.some(check => check.recovered), scope: checks.every(check => check.scope === 'telemetry') ? 'telemetry' : 'http' };
 }
@@ -143,7 +154,8 @@ function observationIssue(observation) {
     refused: '서버가 연결을 거부함', tls: 'HTTPS 인증서 신뢰·유효기간 확인 실패', tlsHostname: 'HTTPS 인증서와 요청 도메인이 일치하지 않음',
     errorPage: '정상 HTTP 코드로 반환된 오류 페이지', nasDefault: '서비스 대신 NAS 기본 웹페이지가 표시됨',
     redirect: '리디렉션 목적지 또는 횟수를 확인할 수 없음', routeRedirect: '요청 경로가 홈페이지로 전환됨',
-    serviceError: '서버가 오류 상태를 보고함 (HTTP 200)', invalidResponse: 'JSON 응답이 잘렸거나 형식이 올바르지 않음' };
+    serviceError: '서버가 오류 상태를 보고함 (HTTP 200)', invalidResponse: 'JSON 응답이 잘렸거나 형식이 올바르지 않음',
+    menuDiscovery: 'HTTP는 응답했으나 메뉴 자동 탐색 실패 · 사이트 전체 장애를 뜻하지 않음' };
   if (issues[observation.issue]) return issues[observation.issue];
   if (Number.isFinite(observation.httpStatus) && (observation.httpStatus < 200 || observation.httpStatus >= 300)) return 'HTTP ' + observation.httpStatus + ' 응답';
   return observation.status === 'degraded' ? '상태 점검에서 경고 보고' : '상태 점검에서 장애 보고';
