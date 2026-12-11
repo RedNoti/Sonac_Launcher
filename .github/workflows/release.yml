@@ -3,6 +3,16 @@ on:
   push:
     tags: ['a*']
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Existing release tag to build (leave empty for the selected ref)
+        type: string
+        required: false
+      build_runner:
+        description: Mac runner (Intel can be used when Apple Silicon runners are queued)
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-15-intel]
 permissions:
   contents: write
 concurrency:
@@ -13,6 +23,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -22,13 +34,15 @@ jobs:
       - run: node --test test/update-manifest.test.js
   build:
     needs: windows-check
-    runs-on: macos-15
+    runs-on: ${{ inputs.build_runner || 'macos-15' }}
     timeout-minutes: 45
     env:
       SONAC_RELEASE_CHANNEL: a
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -51,6 +65,9 @@ jobs:
           fs.writeFileSync('.sonac-update-key.pem',process.env.UPDATE_KEY,{mode:0o600});
           fs.writeFileSync('firebase-config.cjs',process.env.FIREBASE_CONFIG,{mode:0o600});
           const p=require('./package.json');
+          const exec=require('node:child_process').execFileSync;
+          const revision=ref=>exec('git',['rev-parse',ref],{encoding:'utf8'}).trim();
+          if(revision('HEAD')!==revision('a'+p.releaseVersion))throw Error('Checkout is not the exact release tag.');
           if(process.env.GITHUB_REF_TYPE==='tag' && process.env.GITHUB_REF_NAME!=='a'+p.releaseVersion)throw Error('Release tag/version mismatch.');
           JS
       - name: Install MSI tools
