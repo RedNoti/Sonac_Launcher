@@ -1368,8 +1368,9 @@ function serverMonitoringStatus(session) {
   return {
     enabled: settings.enabled, time: settings.time, hasWebhook: wrapped(settings.webhook),
     deliveryEnabled: settings.deliveryEnabled ?? wrapped(settings.webhook), dailyReports: settings.dailyReports,
-    targets: settings.targets.map(({ id, name, url, latest }) => ({ id, name, url,
-      latest: latest && { status: latest.status, at: latest.at, latencyMs: latest.latencyMs, httpStatus: latest.httpStatus, issue: latest.issue } })),
+    targets: settings.targets.map(({ id, name, url, paths, autoLinks, latest }) => ({ id, name, url, paths, autoLinks,
+      latest: latest && { status: latest.status, at: latest.at, latencyMs: latest.latencyMs, httpStatus: latest.httpStatus, issue: latest.issue,
+        url: latest.url, attempts: latest.attempts, recovered: latest.recovered, checks: latest.checks, expectedChecks: latest.expectedChecks, scope: latest.scope } })),
     checking: !!session.monitor?.poll, latestReport: settings.latestReport, error: session.monitor?.error || ''
   };
 }
@@ -1440,7 +1441,7 @@ async function prepareServerMonitoringReport(session, runtime) {
   const settings = monitoringSettings(session);
   const window = reports.dailyReportWindow(Date.now(), settings.time);
   const observedServices = window && settings.lastDaily !== window.day ? settings.targets.map(target => ({
-    service: target.name, day: reports.summarizeDay(target.days?.[window.day])
+    service: target.name, day: reports.summarizeDay(target.days?.[window.day]), latest: target.latest
   })) : [];
   const daily = observedServices.some(item => item.day?.checks) ? observedServices : [];
   const incidents = reports.confirmedIncidents(settings.pending, settings.targets);
@@ -2101,11 +2102,16 @@ function registerHandlers() {
     if (remove === true) settings.targets = previous.filter(target => target.id !== input);
     else {
       const target = reports.monitoringTarget(input);
-      if (previous.length >= 10) throw new Error('서비스는 최대 10개까지 등록할 수 있습니다.');
-      if (previous.some(item => item.url === target.url || item.name.toLowerCase() === target.name.toLowerCase())) {
+      const existing = input.id ? previous.find(item => item.id === input.id) : undefined;
+      if (input.id && !existing) throw new Error('수정할 서비스를 찾을 수 없습니다.');
+      if (!existing && previous.length >= 10) throw new Error('서비스는 최대 10개까지 등록할 수 있습니다.');
+      if (previous.some(item => item.id !== existing?.id && (item.url === target.url || item.name.toLowerCase() === target.name.toLowerCase()))) {
         throw new Error('이미 등록된 서비스 이름이나 주소입니다.');
       }
-      settings.targets = [...previous, { id: randomUUID(), ...target }];
+      settings.targets = existing ? previous.map(item => item.id === existing.id ?
+        item.url === target.url ? { ...item, ...target, latest: null, consecutive: 0, incident: false, failureSince: undefined, nextCheckAt: undefined }
+          : { id: existing.id, ...target } : item)
+        : [...previous, { id: randomUUID(), ...target }];
     }
     const next = settings.targets;
     return persistMonitoringChange(session, () => { if (settings.targets === next) settings.targets = previous; });
@@ -2134,6 +2140,15 @@ function registerHandlers() {
   const mailAttachments=require('./mail/mail-attachments').createMailAttachments({needConnection:needMailContext,operate,dialog,window:()=>window,selectedEntries,requireRemoteWrites,openAsBlob});
   require('./mail/mail-handlers').registerMailHandlers({bind,needConnection:needMailContext,dataDirectory:()=>app.getPath('userData'),safeStorage,seal,unseal,attachments:mailAttachments});
   bind('state', status);
+  bind('nasAdminStatus', async () => {
+    const connection = needConnection();
+    return connection.store.admin ? operate(connection, (store, signal) => store.admin.capabilities(signal)) : { admin: false };
+  });
+  bind('nasAdminRead', async (kind, offset = 0) => {
+    const connection = needConnection();
+    if (!connection.store.admin) throw new Error('Synology DSM에 로그인한 뒤 사용하세요.');
+    return operate(connection, (store, signal) => store.admin.read(kind, offset, signal));
+  });
   bind('setPreference', setPreference);
   bind('checkUpdate', async () => {
     await updater?.check();

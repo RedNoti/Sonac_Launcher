@@ -2,6 +2,7 @@
 
 const { httpsFetch, pinnedDispatcher } = require('../network/transport');
 const { StorageQueue } = require('./storage-queue');
+const { createNasAdmin } = require('./nas-admin');
 const requestQueue = new StorageQueue();
 
 const { randomUUID } = require('node:crypto');
@@ -271,6 +272,24 @@ class Synology {
     const response = await this.post('auth', 'login', auth, signal);
     const data = await dsmJSON(response, 'DSM 계정 인증');
     this.session = dsmSession(response, data);
+    this.admin = createNasAdmin({ user: this.profile.user,
+      discover: async (query, signal) => {
+        const url = new URL('/webapi/query.cgi', origin);
+        url.search = new URLSearchParams({ api: 'SYNO.API.Info', version: '1', method: 'query', query });
+        return dsmJSON(await request(url, { dispatcher: this.dispatcher }, signal, 10000), 'NAS 관리 API 조회');
+      },
+      call: async (entry, method, values, signal) => {
+        const response = await request(new URL('/webapi/' + entry.path, origin), {
+          method: 'POST', dispatcher: this.dispatcher, headers: this.session?.headers,
+          body: new URLSearchParams({ api: entry.api, version: entry.version, method, ...this.session?.parameters, ...values })
+        }, signal, 10000);
+        try { return await dsmJSON(response, 'NAS 관리 조회'); }
+        catch (error) {
+          if (error.dsmCode === 105) error.message = 'NAS에서 이 관리 항목의 조회 권한을 허용하지 않았습니다.';
+          throw error;
+        }
+      }
+    });
     try {
       await this.list('/', signal);
     } catch (error) {

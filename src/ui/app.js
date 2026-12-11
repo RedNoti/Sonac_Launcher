@@ -12,6 +12,7 @@ const groups = [
 ];
 const shortDate = new Intl.DateTimeFormat('ko-KR', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 let state;
+const nasAdminUI = window.createNasAdminUI({ api, make, icon, changed: () => drawTiles() });
 let loginPending = false;
 let toastTimer;
 let browserPath = '/';
@@ -496,6 +497,7 @@ function setServerMonitoringView(open) {
 function setServerRegistration(open) {
   setServerPanel('server-monitor-add', 'server-monitor-register', open, 500);
   if (open) elements('server-monitor-target').name.focus({ preventScroll: true });
+  else { $('server-monitor-target').reset(); $('server-monitor-target').querySelector('[type=submit]').textContent = '추가'; }
 }
 
 async function showDeployment(file) {
@@ -735,7 +737,7 @@ function drawServerMonitoring(monitoring, previous) {
       setTimeout(() => row.remove(), reducedMotion.matches ? 0 : 350);
     }
   }
-  const labels = { healthy: '정상', degraded: '느림', down: '응답 없음' };
+  const labels = { healthy: 'HTTP 정상', degraded: '경고', down: '응답 없음' };
   monitoring.targets.forEach((target, index) => {
     let row = existing.get(target.id);
     if (!row || row.hasAttribute('data-removing')) {
@@ -775,18 +777,40 @@ function drawServerMonitoring(monitoring, previous) {
       remove.title = '제거';
       remove.append(icon('fsDelete', 'currentColor'));
       const footer = make('div', '', 'server-site-footer');
-      footer.append(make('span', '', 'server-site-result'), check, remove);
+      const edit = button('', () => {
+        const saved = state.serverUpdaterAccount?.monitoring.targets.find(item => item.id === target.id);
+        if (!saved) return;
+        setServerRegistration(true);
+        const form = elements('server-monitor-target');
+        for (const key of ['id', 'name', 'url']) form[key].value = saved[key];
+        form.paths.value = (saved.paths || []).join('\n'); form.autoLinks.checked = saved.autoLinks !== false;
+        $('server-monitor-target').querySelector('[type=submit]').textContent = '저장';
+      }, 'server-icon-button');
+      edit.append(icon('sliders')); edit.title = '점검 경로 수정'; edit.setAttribute('aria-label', target.name + ' 점검 경로 수정');
+      footer.append(make('span', '', 'server-site-result'), check, edit, remove);
       row.append(name, address, latency, footer);
       container.append(row);
     }
     const { status, latencyMs } = target.latest ?? {};
+    row.querySelector('h3').textContent = target.name;
+    row.querySelector('.server-site-url').textContent = target.url;
+    row.querySelector('.server-site-url').title = target.url;
     const checking = serverSiteChecks.has('*') || serverSiteChecks.has(target.id) || !!monitoring.checking && !serverSiteChecks.size;
     row.dataset.tone = checking ? 'checking' : serverDashboardSummary({ monitoring }).siteTone(target);
     row.setAttribute('aria-busy', String(checking));
-    const issue = { timeout: '응답 시간 초과', network: '연결 실패', dns: '도메인 확인 실패', refused: '연결 거부', tls: '인증서 오류' }[target.latest?.issue] ||
+    const issue = { timeout: '재시도 후 시간 초과', network: '연결 실패', dns: '도메인 확인 실패', refused: '연결 거부', tls: '인증서 오류', tlsHostname: '인증서 도메인 불일치', errorPage: '오류 페이지 응답', nasDefault: 'NAS 기본 페이지 응답', redirect: '리디렉션 오류', routeRedirect: '경로가 홈으로 전환됨', serviceError: '서버 오류 보고', invalidResponse: '응답 형식 오류' }[target.latest?.issue] ||
       (target.latest?.httpStatus && (target.latest.httpStatus < 200 || target.latest.httpStatus >= 300) ? 'HTTP ' + target.latest.httpStatus : '상태 점검 오류');
     row.querySelector('.server-site-result').textContent = checking ? '확인 중…' : status === 'down' ? issue :
       [labels[status === 'healthy' && latencyMs > 3000 ? 'degraded' : status] ?? '확인 대기', Number.isFinite(latencyMs) ? latencyMs + 'ms' : ''].filter(Boolean).join(' · ');
+    const evidence = target.latest;
+    row.querySelector('.server-site-result').title = evidence ? [
+      '마지막 확인: ' + shortDate.format(evidence.at),
+      evidence.url ? '확인 주소: ' + evidence.url : '',
+      evidence.checks ? '점검 경로 ' + evidence.checks.length + '/' + evidence.expectedChecks + '개 · ' + (evidence.recovered ? '재시도 후 응답 회복' : '각 실패 경로 최대 2회 시도') : '',
+      'HTTP 확인 결과이며 JavaScript·로그인·결제 기능 전체의 정상 여부는 보장하지 않습니다.'
+    ].filter(Boolean).join('\n') : '';
+    if (evidence?.recovered && status === 'healthy') row.querySelector('.server-site-result').textContent += ' · 재시도 후 회복';
+    if (!checking && evidence?.status === 'healthy' && Date.now() - evidence.at > 180000) row.querySelector('.server-site-result').textContent = '최근 확인 없음 · ' + shortDate.format(evidence.at);
     row.querySelector('.server-site-latency span').style.width = (checking ? 0 : status === 'down' ? 100 :
       Number.isFinite(latencyMs) ? Math.min(100, Math.max(0, latencyMs / 15)) : 0) + '%';
     row.querySelector('.server-icon-button').disabled = !!monitoring.checking || !!serverSiteChecks.size;
@@ -1486,6 +1510,7 @@ function apply(next, animate = true) {
   }
   const previous = state;
   state = next;
+  nasAdminUI.sync(state);
   window.setSonacTheme(state.lightMode===true);
   const standaloneMail=state.usageMode==='mail';
   const features=enabledFeatures();
@@ -1598,6 +1623,7 @@ async function activate(id) {
   if (pageTransition) return;
   try {
     if (id === 'mail') return navigate(()=>{mailOpen=true;musicOpen=videoOpen=false;showPage();void mailUI.open(mailIdentity);});
+    if (id.startsWith('nas-admin-')) return nasAdminUI.open(id.slice(10));
     if (id === 'dsm') return openBrowser('remote');
     if (Object.hasOwn(players, id)) return openMediaPlayer(id);
     if (id === 'server-update') {
@@ -1645,7 +1671,11 @@ function drawTiles() {
   const container = $('groups');
   container.replaceChildren();
   let index = 0;
-  for (const group of groups) {
+  const admin = nasAdminUI.capabilities;
+  const visibleGroups = admin.admin && [admin.resources, admin.logs, admin.storage].some(Boolean) ? [...groups, { id: 'nas-admin', title: 'NAS 관리', tiles: [
+    ['nas-admin-resources', '리소스 모니터', 'activity'], ['nas-admin-logs', '로그 센터', 'copy'], ['nas-admin-storage', '저장소 관리자', 'dsm']
+  ].filter(([id]) => admin[id.slice(10)]) }] : groups;
+  for (const group of visibleGroups) {
     const panel = make('section', '', 'panel');
     const heading = make('h2', group.title);
     heading.id = 'group-' + group.id;
@@ -3754,7 +3784,7 @@ $('server-file-form').addEventListener('submit', event => {
     $('server-file-toggle').focus();
   }, error => notice('server-home-error', error.message, true))();
 });
-for (const [id, save] of [['server-monitor-target', (input) => api.serverMonitorTarget(input)],
+for (const [id, save] of [['server-monitor-target', (input, form) => api.serverMonitorTarget({ ...input, autoLinks: form.elements.autoLinks.checked })],
   ['server-monitor-settings', (input, form) => api.serverMonitorSettings({ ...input,
     enabled: form.elements.enabled.checked, deliveryEnabled: form.elements.deliveryEnabled.checked,
     removeWebhook: form.elements.removeWebhook.checked })]]) {

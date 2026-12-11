@@ -2,6 +2,7 @@
 
 const exaone = require('../ai/exaone');
 const { httpsFetch } = require('../network/transport');
+const { probeHttp, additionalPaths } = require('./http-probe');
 
 const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short' });
 const timeFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -21,7 +22,7 @@ function monitoringTarget(input) {
   if ((url?.protocol !== 'https:' && !localHealthUrl(url)) || url.username || url.password || url.hash || url.search) {
     throw new Error('HTTPS 주소 또는 이 PC의 http://127.0.0.1 상태 확인 주소를 입력하세요. 인증 정보와 쿼리는 생략하세요.');
   }
-  return { name, url: url.href };
+  return { name, url: url.href, paths: additionalPaths(url.href, input.paths), autoLinks: input.autoLinks !== false };
 }
 
 function approvedNumbers(source, fields) {
@@ -45,50 +46,33 @@ function telemetry(data, now) {
   };
 }
 
-async function responseTelemetry(response, now) {
-  const body = response.body;
-  if (!body) return null;
-  if (!response.headers.get('content-type')?.toLowerCase().includes('application/json')) {
-    await body.cancel().catch(() => {});
-    return null;
-  }
-  const reader = body.getReader();
-  try {
-    const chunks = [];
-    let size = 0;
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) return telemetry(JSON.parse(Buffer.concat(chunks).toString('utf8')), now);
-      size += value.byteLength;
-      if (size > 32768) return null;
-      chunks.push(value);
+async function probeTarget(target, signal, options = {}) {
+  const budget = AbortSignal.timeout(options.targetTimeoutMs ?? 180000);
+  const active = AbortSignal.any([signal, budget]);
+  const urls = [...new Set([target.url, ...additionalPaths(target.url, target.paths).map(path => new URL(path, target.url).href)])];
+  const checks = [];
+  for (let index = 0; index < urls.length; index++) {
+    let result;
+    try { result = await probeHttp(urls[index], active, telemetry, options); }
+    catch (error) {
+      signal.throwIfAborted();
+      if (!budget.aborted) throw error;
+      result = { url: urls[index], status: 'down', issue: 'timeout', at: Date.now(), attempts: 0 };
     }
-  } catch {
-    return null;
-  } finally {
-    await reader.cancel().catch(() => {});
+    checks.push(result);
+    if (index === 0 && result.status === 'healthy' && target.autoLinks !== false) {
+      for (const link of result.links || []) {
+        if (urls.length === 6) break;
+        if (!urls.includes(link)) urls.push(link);
+      }
+    }
+    if (budget.aborted || index === 0 && result.status === 'down') break;
   }
-}
-
-async function probeTarget(target, signal) {
-  const started = Date.now();
-  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
-  try {
-    const request = localHealthUrl(new URL(target.url)) ? fetch : httpsFetch;
-    const response = await request(target.url, { redirect: 'manual', signal: requestSignal });
-    const latencyMs = Date.now() - started;
-    const details = await responseTelemetry(response, Date.now());
-    requestSignal.throwIfAborted();
-    signal.throwIfAborted();
-    return { status: !response.ok ? 'down' : details?.status || 'healthy', httpStatus: response.status,
-      latencyMs, details, at: Date.now() };
-  } catch (error) {
-    signal.throwIfAborted();
-    const code = error?.cause?.code ?? error?.code;
-    const issue = requestSignal.aborted ? 'timeout' : ['ENOTFOUND', 'EAI_AGAIN'].includes(code) ? 'dns' :
-      code === 'ECONNREFUSED' ? 'refused' : ['CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'].includes(code) ? 'tls' : 'network';
-    return { status: 'down', issue, at: Date.now() };
-  }
+  const worst = checks.find(check => check.status === 'down') || checks.find(check => check.status === 'degraded') || checks[0];
+  const { links, ...observation } = worst;
+  return { ...observation, at: Date.now(), details: worst.details || checks[0].details || null,
+    checks: checks.map(({ links, details, ...check }) => check), expectedChecks: urls.length,
+    recovered: checks.some(check => check.recovered), scope: checks.every(check => check.scope === 'telemetry') ? 'telemetry' : 'http' };
 }
 
 function recordObservation(target, observation) {
@@ -101,6 +85,9 @@ function recordObservation(target, observation) {
   const totals = target.days[day] ??= { checks: 0, degraded: 0, down: 0, latencySamples: 0, latencyTotal: 0 };
   ++totals.checks;
   if (unhealthy) ++totals[observation.status];
+  if (observation.recovered) totals.recoveredAfterRetry = (totals.recoveredAfterRetry || 0) + 1;
+  if (unhealthy) totals.lastFailure = { issue: observation.issue, httpStatus: observation.httpStatus,
+    url: observation.url, at: observation.at, attempts: observation.attempts };
   if (Number.isFinite(observation.latencyMs)) {
     ++totals.latencySamples;
     totals.latencyTotal += observation.latencyMs;
@@ -153,7 +140,10 @@ function confirmedIncidents(pending, targets) {
 
 function observationIssue(observation) {
   const issues = { timeout: '응답 시간 초과', network: '서버 연결 실패', dns: '도메인 주소 확인 실패',
-    refused: '서버가 연결을 거부함', tls: 'HTTPS 인증서 확인 실패' };
+    refused: '서버가 연결을 거부함', tls: 'HTTPS 인증서 신뢰·유효기간 확인 실패', tlsHostname: 'HTTPS 인증서와 요청 도메인이 일치하지 않음',
+    errorPage: '정상 HTTP 코드로 반환된 오류 페이지', nasDefault: '서비스 대신 NAS 기본 웹페이지가 표시됨',
+    redirect: '리디렉션 목적지 또는 횟수를 확인할 수 없음', routeRedirect: '요청 경로가 홈페이지로 전환됨',
+    serviceError: '서버가 오류 상태를 보고함 (HTTP 200)', invalidResponse: 'JSON 응답이 잘렸거나 형식이 올바르지 않음' };
   if (issues[observation.issue]) return issues[observation.issue];
   if (Number.isFinite(observation.httpStatus) && (observation.httpStatus < 200 || observation.httpStatus >= 300)) return 'HTTP ' + observation.httpStatus + ' 응답';
   return observation.status === 'degraded' ? '상태 점검에서 경고 보고' : '상태 점검에서 장애 보고';
@@ -166,18 +156,26 @@ function reportText(summary, sections) {
 function formatIncidentReport(incidents) {
   const summary = '5분 뒤 재확인해도 이상이 있는 서비스 ' + incidents.length + '개';
   const sections = incidents.map(incident => ({ name: incident.service,
-    text: observationIssue(incident.observation), tone: incident.observation.status === 'degraded' ? 'warn' : 'bad' }));
+    text: observationIssue(incident.observation) + (incident.observation.url ? '\n실패 주소: ' + incident.observation.url : '') +
+      (incident.observation.attempts ? '\n연속 요청 ' + incident.observation.attempts + '회 확인' : ''), tone: incident.observation.status === 'degraded' ? 'warn' : 'bad' }));
   return { summary, sections, text: reportText(summary, sections) };
 }
 
 function formatDailyReport(daily) {
-  const sections = daily.map(({ service, day }) => {
+  const sections = daily.map(({ service, day, latest }) => {
     if (!day?.checks) return { name: service, text: '관측 기록 없음', tone: 'idle' };
     const failures = [];
     if (day.down) failures.push('응답 실패 ' + day.down + '회');
     if (day.degraded) failures.push('상태 경고 ' + day.degraded + '회');
     const latency = Number.isFinite(day.averageLatencyMs) ? '평균 ' + day.averageLatencyMs + 'ms' : '';
-    return { name: service, text: [failures.join(' · ') || '정상', latency].filter(Boolean).join(' · '),
+    let text = [failures.join(' · ') || '정상', latency].filter(Boolean).join(' · ');
+    if (day.lastFailure) text += '\n전일 마지막 이상: ' + observationIssue(day.lastFailure) +
+      (day.lastFailure.url ? '\n확인 주소: ' + day.lastFailure.url : '');
+    if (day.recoveredAfterRetry) text += '\n재시도 후 정상 응답 ' + day.recoveredAfterRetry + '회';
+    if (latest) text += '\n마지막 확인: ' + (latest.status === 'healthy' ? latest.scope === 'http' ? '점검한 HTTP 경로 정상' : '정상' : observationIssue(latest)) +
+      ' (' + new Date(latest.at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) + ')' +
+      (latest.status !== 'healthy' && latest.url ? '\n확인 주소: ' + latest.url : '');
+    return { name: service, text,
       tone: day.down ? 'bad' : day.degraded ? 'warn' : 'good' };
   });
   const healthy = sections.filter(section => section.tone === 'good').length;

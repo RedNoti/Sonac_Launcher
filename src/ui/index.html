@@ -13,6 +13,7 @@
   <script defer src="shared/notice-dock.js"></script>
   <script defer src="mail/mail-ui.js"></script>
   <script defer src="server/dashboard.js"></script>
+  <script defer src="nas/admin-ui.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -158,6 +159,19 @@
   </main>
 
   <footer id="signin-version" class="signin-version" aria-label="앱 버전" hidden></footer>
+
+  <dialog id="nas-admin-dialog" class="nas-admin-dialog" aria-labelledby="nas-admin-title">
+    <header class="dialog-header"><h2 id="nas-admin-title">NAS 관리</h2><button id="nas-admin-close" class="close" type="button" aria-label="닫기">×</button></header>
+    <nav class="nas-admin-tabs" aria-label="NAS 관리 메뉴">
+      <button type="button" data-nas-admin="resources" aria-pressed="false">리소스 모니터</button>
+      <button type="button" data-nas-admin="logs" aria-pressed="false">로그 센터</button>
+      <button type="button" data-nas-admin="storage" aria-pressed="false">저장소 관리자</button>
+    </nav>
+    <div class="nas-admin-toolbar"><p id="nas-admin-checked" class="work-meta" role="status"></p><button id="nas-admin-refresh" type="button">새로고침</button></div>
+    <p id="nas-admin-error" class="notice bad" role="alert" hidden></p>
+    <div id="nas-admin-content" class="nas-admin-content"></div>
+    <footer id="nas-admin-pagination" class="nas-admin-pagination" hidden><button id="nas-admin-previous" type="button">이전</button><span id="nas-admin-page"></span><button id="nas-admin-next" type="button">다음</button></footer>
+  </dialog>
 
   <main id="ai-login" class="signin ai-login" aria-labelledby="ai-login-title" hidden>
     <div class="ai-login-brand" aria-hidden="true">
@@ -343,8 +357,12 @@
       <div id="server-monitor-add" class="server-register-collapse" hidden inert>
         <div>
         <form id="server-monitor-target" class="work-card">
+          <input name="id" type="hidden">
           <input name="name" aria-label="서비스 이름" placeholder="서비스 이름" maxlength="48" required>
           <input name="url" aria-label="상태 확인 주소" type="url" placeholder="https://example.com/health" maxlength="2048" required>
+          <label class="server-monitor-paths">필수 점검 경로 <span class="work-meta">선택 · 같은 도메인, 최대 5개</span><textarea name="paths" rows="3" maxlength="8192" placeholder="/about&#10;/contact"></textarea></label>
+          <label class="check server-monitor-paths"><input name="autoLinks" type="checkbox" checked>HTML에 포함된 같은 도메인 링크도 확인 (전체 최대 6개 경로)</label>
+          <p class="work-meta server-monitor-paths">HTTP 응답과 인증서를 확인합니다. JavaScript로 생성되는 메뉴나 로그인·결제 동작은 자동 검증하지 않습니다. SPA의 /about 같은 중요 경로는 위에 직접 추가하세요.</p>
           <button type="submit" class="primary">추가</button>
           <button id="server-monitor-cancel" type="button">취소</button>
         </form>

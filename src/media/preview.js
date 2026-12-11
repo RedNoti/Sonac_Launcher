@@ -19,6 +19,7 @@ const files = {
   'shared/theme.js': 'text/javascript; charset=utf-8',
   'mail/mail-ui.js': 'text/javascript; charset=utf-8',
   'server/dashboard.js': 'text/javascript; charset=utf-8',
+  'nas/admin-ui.js': 'text/javascript; charset=utf-8',
   'app.js': 'text/javascript; charset=utf-8',
   'workspace/workspace-ui.js': 'text/javascript; charset=utf-8',
   'shared/notice-dock.js': 'text/javascript; charset=utf-8',

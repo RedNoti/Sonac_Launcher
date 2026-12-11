@@ -6,7 +6,8 @@ function serverDashboardSummary(account) {
   const targets = monitoring?.targets ?? [];
   const serverTone = file => file.phase === 'running' ? 'good' : ['failed', 'stopped'].includes(file.phase) ? 'bad'
     : ['downloading', 'extracting', 'starting', 'stopping'].includes(file.phase) ? 'warn' : 'idle';
-  const siteTone = target => target.latest?.status === 'down' ? 'bad' : target.latest?.status === 'degraded' || target.latest?.latencyMs > 3000 ? 'warn'
+  const siteTone = target => target.latest?.status === 'healthy' && Number.isFinite(target.latest.at) && Date.now() - target.latest.at > 180000 ? 'idle'
+    : target.latest?.status === 'down' ? 'bad' : target.latest?.status === 'degraded' || target.latest?.latencyMs > 3000 ? 'warn'
     : target.latest?.status === 'healthy' ? 'good' : 'idle';
   const worst = tones => tones.includes('bad') ? 'bad' : tones.includes('warn') ? 'warn' : tones.includes('idle') || !tones.length ? 'idle' : 'good';
   const history = [...(monitoring?.dailyReports ?? []), ...(monitoring?.latestReport ? [monitoring.latestReport] : [])].sort((a, b) => b.at - a.at);

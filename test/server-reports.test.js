@@ -19,7 +19,8 @@ test('monitoring extracts approved telemetry without retaining log text or arbit
       events: [{ kind: 'incident', at: new Date(now).toISOString(), message: 'secret' }] });
   });
   const observation = await reports.probeTarget(target, new AbortController().signal);
-  assert.deepEqual(observation, { status: 'degraded', httpStatus: 200, latencyMs: 0, at: now,
+  const { status, httpStatus, latencyMs, at, details } = observation;
+  assert.deepEqual({ status, httpStatus, latencyMs, at, details }, { status: 'degraded', httpStatus: 200, latencyMs: 0, at: now,
     details: { status: 'degraded', metrics: { cpuPercent: 70 }, logs: { errors: 4 },
       events: [{ kind: 'incident', at: new Date(now).toISOString() }] } });
   assert.equal(reports.recordObservation(target, observation), null);

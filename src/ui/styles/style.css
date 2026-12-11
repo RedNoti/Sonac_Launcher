@@ -46,6 +46,37 @@
   --media-glow: #38c8ff40;
   --media-glow-strong: #38c8ffb3;
 }
+
+.nas-admin-dialog { width: min(1100px, calc(100vw - 48px)); max-width: none; max-height: 88dvh; padding: 28px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 28px; overflow: auto; }
+.nas-admin-tabs, .nas-admin-toolbar, .nas-admin-pagination { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.nas-admin-tabs { margin: 20px 0; }
+.nas-admin-tabs button[aria-pressed="true"] { background: var(--blue); color: #fff; }
+.nas-admin-toolbar { justify-content: space-between; margin-bottom: 20px; }
+.nas-admin-toolbar button { display: flex; align-items: center; gap: 8px; }
+.nas-admin-toolbar .ui-icon { width: 22px; height: 22px; }
+.nas-admin-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.nas-admin-metric { padding: 24px; background: var(--tonal); border: 1px solid var(--line); border-radius: 24px; }
+.nas-admin-metric h3 { font-size: 16px; color: var(--muted); margin: 0 0 12px; }
+.nas-admin-metric strong { display: block; font-size: 38px; margin-bottom: 20px; }
+.nas-admin-metric progress { appearance: none; width: 100%; height: 8px; accent-color: var(--blue); border: 0; border-radius: 8px; overflow: hidden; background: var(--border); }
+.nas-admin-metric progress::-webkit-progress-bar { background: var(--border); border-radius: 8px; }
+.nas-admin-metric progress::-webkit-progress-value { background: var(--blue); border-radius: 8px; }
+.nas-admin-section { margin-top: 24px; min-width: 0; }
+.nas-admin-section h3 { margin: 0 0 16px; }
+.nas-admin-table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 16px; }
+.nas-admin-content table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.nas-admin-content th, .nas-admin-content td { text-align: left; padding: 14px 16px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; vertical-align: top; min-width: 85px; }
+.nas-admin-content th { color: var(--muted); background: var(--tonal); }
+.nas-admin-content tr:last-child td { border-bottom: none; }
+.nas-admin-pagination { justify-content: flex-end; margin-top: 20px; }
+.tile .nas-admin-resources { background: #167d83; color: #fff; }
+.tile .nas-admin-logs { background: #5967b5; color: #fff; }
+.tile .nas-admin-storage { background: #ba7134; color: #fff; }
+@media (max-width: 600px) {
+  .nas-admin-dialog { width: calc(100vw - 24px); padding: 18px; border-radius: 22px; }
+  .nas-admin-metrics { grid-template-columns: minmax(0, 1fr); }
+  .nas-admin-tabs button { flex: 1 1 120px; font-size: 14px; }
+}
 .ai-generated-file {
   display: flex;
   align-items: center;
@@ -1262,7 +1293,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .server-register-collapse[data-open] { grid-template-rows: 1fr; opacity: 1; margin-top: 18px; }
 .server-register-collapse > div { overflow: hidden; min-height: 0; }
 #server-monitor-target { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px; border: 0; margin: 0; background: var(--card); border-radius: 20px; }
-#server-monitor-target input { flex: 1 1 180px; min-width: 0; height: 44px; border-radius: 13px; background: var(--bg); border: 1px solid var(--line); }
+#server-monitor-target > input:not([type="hidden"]) { flex: 1 1 180px; min-width: 0; height: 44px; border-radius: 13px; background: var(--bg); border: 1px solid var(--line); }
+#server-monitor-target .server-monitor-paths { flex: 1 1 100%; min-width: 0; margin: 0; }
+#server-monitor-target textarea { width: 100%; box-sizing: border-box; min-height: 76px; resize: vertical; }
+.server-dashboard #server-monitor-add { flex: 0 1 auto; min-height: 0; max-height: min(440px, 45dvh); }
+.server-dashboard #server-monitor-add > div { overflow-y: auto; overscroll-behavior: contain; }
 #server-monitor-target input[name="url"] { flex: 2 1 240px; }
 #server-monitor-cancel { background: transparent; color: var(--muted); }
 #server-monitor-target input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px #8ab4ff33; }
