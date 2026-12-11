@@ -8,11 +8,6 @@ on:
         description: Existing release tag to build (leave empty for the selected ref)
         type: string
         required: false
-      build_runner:
-        description: Mac runner (Intel can be used when Apple Silicon runners are queued)
-        type: choice
-        default: macos-15
-        options: [macos-15, macos-15-intel]
 permissions:
   contents: write
 concurrency:
@@ -34,7 +29,7 @@ jobs:
       - run: node --test test/update-manifest.test.js
   build:
     needs: windows-check
-    runs-on: ${{ inputs.build_runner || 'macos-15' }}
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       SONAC_RELEASE_CHANNEL: a
