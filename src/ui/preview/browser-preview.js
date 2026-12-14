@@ -52,6 +52,7 @@
     switchNas: disconnect,
     list: async folder => files[folder] ?? [],
     listLocal: async folder => ({ root: '미리보기', entries: files[folder] ?? [] }),
+    onSyncProgress() {},
     aiHistory: async () => [],
     mailState: async () => ({accounts:[],messages:[],folders:[]})
   }, { get: (bridge, name) => bridge[name] ?? unavailable });

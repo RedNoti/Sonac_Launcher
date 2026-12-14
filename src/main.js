@@ -22,7 +22,7 @@ const aiFiles = require('./ai/ai-file-edits');
 const { chatContext } = require('./ai/ai-context');
 const { scanMediaFolders, musicTags, musicStreamTags, coverFile, readArtwork } = require('./media/music-library');
 const reports = require('./server/server-reports');
-const discoverSiteMenu = require('./server/menu-discovery').createMenuDiscovery({ BrowserWindow, session });
+const discoverSiteMenu = require('./server/menu-discovery').createMenuDiscovery({ BrowserWindow, session }, { lowMemory: os.totalmem() <= 8 * 1024 ** 3 });
 const deployment = require('./server/server-deployment');
 const updateResume = require('./server/update-resume');
 const { confirmOperation, skipExtractionConfirmation } = require('./nas/file-confirmations');
@@ -239,6 +239,7 @@ function status() {
     usageFeatures: savedFeatures(db),
     profile: current?.profile || db?.profile,
     connected: !!current,
+    nasAdmin: current?.nasAdmin ?? { admin: false },
     connecting: connecting || restoringLogin,
     restoringLogin,
     serverRestoring,
@@ -514,6 +515,16 @@ async function connect(profile, secret, otp, remember, { restoring = false, edit
   let remembered = null;
   try {
     const renewed = await store.connect(secret, otp, remember, controller.signal);
+    // Resolve the home menu before publishing a connected session. Unsupported or
+    // slow DSM management APIs must not prevent a File Station login.
+    let nasAdmin = { admin: false };
+    if (store.admin) {
+      try {
+        nasAdmin = await store.admin.capabilities(AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]));
+      } catch {
+        controller.signal.throwIfAborted();
+      }
+    }
     if (remember) remembered = await seal(safeStorage, profileBinding(profile), renewed);
     controller.signal.throwIfAborted();
     nas.profile = profile;
@@ -521,7 +532,7 @@ async function connect(profile, secret, otp, remember, { restoring = false, edit
     const saved = edited || savedConnection(profile, nas);
     if (saved) Object.assign(saved, { profile, remembered });
     else nas.connections.push({ profile, remembered });
-    current = { profile, nas, store, secret: renewed, remember, remoteWrites: true, abort: new AbortController(), sync: null,
+    current = { profile, nas, store, nasAdmin, secret: renewed, remember, remoteWrites: true, abort: new AbortController(), sync: null,
       reconnect: null, pickedAreaFolders: new Set() };
     restorePending = false;
     networkRetryDelay = 3000;
@@ -717,7 +728,7 @@ async function renewSession(connection, signal) {
   }
 }
 
-function runSync(manual = false) {
+function runSync(manual = false, notify) {
   if (syncJob) return syncJob;
   if (!current || !workspace().remote || !workspace().local) return Promise.resolve(null);
   if (layoutJob || configuring) {
@@ -758,7 +769,7 @@ function runSync(manual = false) {
         counts = await operate(connection, (store, signal) => {
           files.length = 0;
           fileCount = 0;
-          return pullFiles(store, settings, { signal, progress() {}, file, layout(value) { settings.layout = value; } });
+          return pullFiles(store, settings, { signal, progress: notify?.progress ?? (() => {}), transfer: notify?.transfer, file, layout(value) { settings.layout = value; } });
         });
       }
       if (current !== connection) return null;
@@ -847,7 +858,7 @@ async function githubToken(connection, account) {
   return unseal(safeStorage, account.token, githubBinding(connection, account.login));
 }
 
-function runArea(connection, area) {
+function runArea(connection, area, notify) {
   if (areaJobs.has(area.id)) return areaJobs.get(area.id);
   const job = syncInFolder(area.local, async () => {
     const signal = connection.abort.signal;
@@ -863,7 +874,7 @@ function runArea(connection, area) {
           files = [];
           fileCount = 0;
           return pullFiles(store, area, {
-            signal: activeSignal, progress() {}, file(name) {
+            signal: activeSignal, progress: notify?.progress ?? (() => {}), transfer: notify?.transfer, file(name) {
               fileCount++;
               if (files.length < 300) files.push(name);
             }
@@ -871,7 +882,7 @@ function runArea(connection, area) {
         });
       } else {
         const token = await githubToken(connection, githubAccount(connection, area.repository));
-        result = await syncExternal(area, root, { signal, token });
+        result = await syncExternal(area, root, { signal, token, ...notify });
         files = result.files.slice(0, 300);
         fileCount = result.files.length;
       }
@@ -2525,9 +2536,9 @@ function registerHandlers() {
     if (layoutJob || configuring) throw new Error('설정을 저장한 뒤 다시 시도하세요.');
     return runSync(true);
   });
-  bind('syncAll', async () => {
+  bind('syncAll', async requestId => {
     const connection = needConnection();
-    if (connection.syncingAll) return;
+    if (connection.syncingAll) throw new Error('이미 동기화 중입니다.');
     const settings = workspace(connection);
     const base = !!(settings.remote && settings.local);
     const areas = settings.areas.filter(area => area.source === 'nas' || area.source === 'github');
@@ -2546,19 +2557,49 @@ function registerHandlers() {
       const signal = connection.abort.signal;
       const changed = () => new Error('동기화 항목 설정이 변경되었습니다. 다시 시도하세요.');
       if (areas.some(area => !settings.areas.includes(area))) throw changed();
+      const results = [];
+      const total = areas.length + Number(base);
+      function begin(name) {
+        let next = 0;
+        function send(detail) {
+          if (current !== connection || !window || window.isDestroyed()) return;
+          next = Date.now() + 250;
+          window.webContents.send('launcher:syncProgress', requestId, { name, index: results.length + 1, total, ...detail });
+        }
+        send({});
+        return {
+          progress({ downloaded, skipped, errors, checked, files }) {
+            if (Date.now() >= next) send({ downloaded, skipped, errors, checked, files });
+          },
+          transfer(file, received, size) {
+            if (Date.now() >= next) send({ file, received, size });
+          }
+        };
+      }
+      function finish(name, result) {
+        signal.throwIfAborted();
+        if (!result) throw changed();
+        const { downloaded, skipped, errors, message } = result;
+        results.push({ name, downloaded, skipped, errors, message });
+      }
       if (base) {
-        const result = syncJob ? await syncJob : null;
+        const name = '기본 동기화';
+        const notify = begin(name);
+        let result = syncJob ? await syncJob : null;
         signal.throwIfAborted();
         if (!result || result.pending) {
           if (layoutJob || configuring) throw new Error('설정을 저장한 뒤 다시 시도하세요.');
-          await runSync(true);
+          result = await runSync(true, notify);
         }
+        finish(name, result);
       }
       for (const area of areas) {
         signal.throwIfAborted();
         if (!settings.areas.includes(area)) throw changed();
-        await runArea(connection, area);
+        await runArea(connection, area, begin(area.name));
+        finish(area.name, area.last);
       }
+      return results;
     } finally {
       connection.syncingAll = false;
       publish();

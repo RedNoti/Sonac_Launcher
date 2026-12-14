@@ -29,6 +29,9 @@ launcher.onState = (callback) => {
   ipcRenderer.on('launcher:state', handler);
   return () => ipcRenderer.removeListener('launcher:state', handler);
 };
+launcher.onSyncProgress = callback => {
+  ipcRenderer.on('launcher:syncProgress', (_event, id, detail) => callback(id, detail));
+};
 launcher.onTransfer = callback => {
   ipcRenderer.on('launcher:transfer', (_event, value) => callback(value));
 };

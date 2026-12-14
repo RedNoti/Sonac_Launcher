@@ -339,7 +339,9 @@ function showPage() {
   if ($('server-home').hidden && logProject) closeServerLogs();
   $('settings-page').hidden = !showSettings;
   if (showSettings) drawSettings();
+  const returningToChat = $('ai-home').hidden && !choosing && !showSettings && showAi;
   $('ai-home').hidden = choosing || showSettings || !showAi;
+  if (returningToChat && aiRequest && aiRequest.chat === activeAiChat) drawAiChat();
   if ($('ai-home').hidden) $('ai-usage').open = false;
   drawSigninLoading();
   drawConnectionForm();
@@ -576,7 +578,10 @@ function serverStatus(label, tone) {
 
 function drawServerHome(previous) {
   const account = state.serverUpdaterAccount;
-  drawServerMonitoring(account?.monitoring, previous?.monitoring);
+  if (!account && !previous) return;
+  if (JSON.stringify(account?.monitoring) !== JSON.stringify(previous?.monitoring)) {
+    drawServerMonitoring(account?.monitoring, previous?.monitoring);
+  }
   if (account?.githubLogin !== previous?.githubLogin || !account) {
     $('server-github-repo-field').hidden = true;
     $('server-github-repo').replaceChildren(make('option', '저장소 선택'));
@@ -587,7 +592,6 @@ function drawServerHome(previous) {
   $('server-github-open').textContent = githubLogin ? 'GitHub · @' + githubLogin : 'GitHub 연결';
   $('server-github-account').textContent = githubLogin ? '연결된 계정 @' + githubLogin : '';
   $('server-github-disconnect').hidden = !githubLogin;
-  if (settingsOpen) drawSettings();
   if (!account) {
     if (previous) {
       closeServerLogs();
@@ -1378,6 +1382,7 @@ reducedMotion.addEventListener('change', event => {
     updateNotice.motionChanged();
     fileNotice.motionChanged();
     musicNotice.motionChanged();
+    syncNotice.motionChanged();
     noticeDock.refresh();
     if (state) drawUpdate();
   }
@@ -1534,6 +1539,7 @@ function apply(next, animate = true) {
     signinCurrentTimer = undefined;
   }
   if (previous?.connected && !state.connected) {
+    clearSyncNotice();
     for (const kind of Object.keys(players)) {
       stopMedia(kind);
       players[kind].folder = players[kind].loading = undefined;
@@ -2795,6 +2801,7 @@ const musicMetadataQueue = [];
 const musicMetadataPending = new Set();
 const musicArtworkUrls = new Set();
 const musicArtworkEntries = new Map();
+const musicRows = new Map();
 function cacheMusicMetadata(entry, metadata) {
   if (!metadata || !Object.keys(metadata).length) return;
   entry.metadata = { ...entry.metadata, ...Object.fromEntries(Object.entries(metadata).filter(([,value]) => value !== undefined)) };
@@ -2809,8 +2816,10 @@ function cacheMusicMetadata(entry, metadata) {
       delete oldEntry.artworkUrl; delete oldEntry.metadata;
     }
   }
-  for (const row of $('audio-list').children) {
-    if (row.dataset.musicPath !== entry.path && !(row.dataset.musicFolder === entry.folder && players.audio.entries.find(item => item.folder === entry.folder) === entry)) continue;
+  // The Blob URL owns the cover. Keep only lightweight tags in the library.
+  delete metadata.cover;
+  const row = musicRows.get(entry);
+  if (row) {
     const img = row.querySelector('img');
     if (img && entry.artworkUrl) { img.src = entry.artworkUrl; img.hidden = false; }
     if (row.dataset.musicPath) {
@@ -2834,11 +2843,22 @@ function drainMusicMetadata() {
   }
 }
 function observeMusicMetadata(row, entry) {
+  musicRows.set(entry, row);
   if (entry.metadata || musicMetadataPending.has(entry)) return;
   row.musicEntry = entry;
   musicMetadataObserver.observe(row);
 }
+function clearMusicRows() {
+  for (const entry of musicRows.keys()) {
+    delete entry.control;
+    delete entry.titleLabel;
+    delete entry.artistLabel;
+    delete entry.durationLabel;
+  }
+  musicRows.clear();
+}
 function clearMusicArtwork() {
+  clearMusicRows();
   musicMetadataObserver?.disconnect();
   musicMetadataQueue.length = 0;
   musicMetadataPending.clear();
@@ -2847,6 +2867,7 @@ function clearMusicArtwork() {
   musicArtworkEntries.clear();
 }
 function drawMusicLibrary(entries) {
+  clearMusicRows();
   musicMetadataObserver?.disconnect();
   musicMetadataObserver = new IntersectionObserver(items => {
     for (const item of items) {
@@ -2949,14 +2970,37 @@ function renderMusicTrack(job) {
   for (const id of ['music-mini-cover', 'music-now-cover']) { $(id).hidden = true; $(id).removeAttribute('src'); }
   if (tags?.cover) {
     musicCoverUrl = URL.createObjectURL(new Blob([tags.cover.bytes], { type: tags.cover.type }));
-    cover.src = musicCoverUrl;
+  }
+  const artwork = musicCoverUrl || job?.entry.artworkUrl;
+  if (artwork) {
+    cover.src = artwork;
     cover.hidden = false;
-    for (const id of ['music-mini-cover', 'music-now-cover']) { $(id).src = musicCoverUrl; $(id).hidden = false; }
+    for (const id of ['music-mini-cover', 'music-now-cover']) { $(id).src = artwork; $(id).hidden = false; }
   }
   $('music-art').classList.remove('music-cover-enter');
   void $('music-art').offsetWidth;
   $('music-art').classList.add('music-cover-enter');
   updateMusicLike();
+}
+
+function drawMusicTime(media) {
+  const ready = media?.hasAttribute('src');
+  const duration = ready && Number.isFinite(media.duration) ? media.duration : 0;
+  const elapsed = ready ? media.currentTime : 0;
+  const seek = $('music-seek');
+  seek.disabled = !duration;
+  seek.max = duration || 1;
+  if (!seek.matches(':active')) seek.value = elapsed;
+  seek.style.setProperty('--music-progress', (duration ? elapsed / duration * 100 : 0) + '%');
+  $('music-elapsed').textContent = musicTime(Number(seek.value));
+  $('music-duration').textContent = musicTime(duration);
+  $('music-now-seek').disabled = !duration;
+  $('music-now-seek').max = duration || 1;
+  if (!$('music-now-seek').matches(':active')) $('music-now-seek').value = elapsed;
+  $('music-now-seek').style.setProperty('--music-progress', (duration ? elapsed / duration * 100 : 0) + '%');
+  $('music-nowbar').style.setProperty('--notice-progress', duration ? elapsed / duration * 100 : 0);
+  $('music-now-elapsed').textContent = musicTime(elapsed);
+  $('music-now-duration').textContent = musicTime(duration);
 }
 
 function drawMusicTransport() {
@@ -2973,30 +3017,16 @@ function drawMusicTransport() {
   control.title = playing ? '일시 정지' : '재생';
   control.setAttribute('aria-label', control.title);
   control.disabled = !ready;
-  const duration = ready && Number.isFinite(media.duration) ? media.duration : 0;
-  const elapsed = ready ? media.currentTime : 0;
-  const seek = $('music-seek');
-  seek.disabled = !duration;
-  seek.max = duration || 1;
-  if (!seek.matches(':active')) seek.value = elapsed;
-  seek.style.setProperty('--music-progress', (duration ? elapsed / duration * 100 : 0) + '%');
-  $('music-elapsed').textContent = musicTime(Number(seek.value));
-  $('music-duration').textContent = musicTime(duration);
+  drawMusicTime(media);
   for (const button of document.querySelectorAll('[data-music-action=play]')) {
     if (button.dataset.glyph !== glyph) { button.replaceChildren(icon(glyph, 'currentColor')); button.dataset.glyph = glyph; }
     button.disabled = !ready;
     button.setAttribute('aria-label', playing ? '일시 정지' : '재생');
   }
-  $('audio-next').disabled = !job || !nextMusicEntry();
+  const hasNext = !!job && !!nextMusicEntry();
+  $('audio-next').disabled = !hasNext;
   $('audio-prev').disabled = !job;
-  for (const button of document.querySelectorAll('[data-music-action=previous], [data-music-action=next]')) button.disabled = !job || button.dataset.musicAction === 'next' && !nextMusicEntry();
-  $('music-now-seek').disabled = !duration;
-  $('music-now-seek').max = duration || 1;
-  if (!$('music-now-seek').matches(':active')) $('music-now-seek').value = elapsed;
-  $('music-now-seek').style.setProperty('--music-progress', (duration ? elapsed / duration * 100 : 0) + '%');
-  $('music-nowbar').style.setProperty('--notice-progress', duration ? elapsed / duration * 100 : 0);
-  $('music-now-elapsed').textContent = musicTime(elapsed);
-  $('music-now-duration').textContent = musicTime(duration);
+  for (const button of document.querySelectorAll('[data-music-action=previous], [data-music-action=next]')) button.disabled = !job || button.dataset.musicAction === 'next' && !hasNext;
   $('music-nowbar').classList.toggle('is-playing', playing);
   syncMusicNotice();
   $('music-panel').classList.toggle('is-playing', playing);
@@ -3189,6 +3219,7 @@ for (const [slot, media] of audioElements.entries()) {
   for (const event of ['timeupdate', 'loadedmetadata', 'play', 'pause', 'ended', 'error', 'waiting', 'seeking', 'seeked', 'playing']) {
     media.addEventListener(event, () => {
       if (players.audio.current?.slot !== slot || media.dataset.job !== players.audio.current.id) return;
+      if (event === 'timeupdate') return drawMusicTime(media);
       drawMusicTransport();
       if (event === 'play') warmNextMusic();
       if (event === 'waiting' || event === 'seeking') showAudioLoading('재생 위치를 불러오는 중…');
@@ -3510,19 +3541,28 @@ api.onAiPhase((id, phase) => {
 api.onAiText((id, text) => {
   if (aiRequest?.id !== id) return;
   aiRequest.lastDataAt = performance.now();
-  const firstText = !aiRequest.answer.trim();
+  const firstText = !aiRequest.hasText && !!text.trim();
+  if (firstText) aiRequest.hasText = true;
   aiRequest.answer += text;
   if (firstText && aiRequest.phase !== 'stopping') {
     aiRequest.phase = 'writing';
     drawAiRequestStatus();
   }
-  const feed = $('ai-messages');
-  const output = feed.querySelector('.ai-streaming');
-  if (output) {
+  const request = aiRequest;
+  if (request.paintPending || request.chat !== activeAiChat || $('ai-home').hidden) return;
+  request.paintPending = true;
+  requestAnimationFrame(() => {
+    request.paintPending = false;
+    if (request !== aiRequest || request.chat !== activeAiChat || $('ai-home').hidden) return;
+    const feed = $('ai-messages');
+    const output = feed.querySelector('.ai-streaming');
+    if (!output) return;
+    const visible = request.answer.split('```sonac-file-edits', 1)[0];
+    if (output.textContent === visible) return;
     const follow = aiFeedAtBottom(feed);
-    output.textContent = aiRequest.answer.split('```sonac-file-edits')[0];
+    output.textContent = visible;
     if (follow) feed.scrollTop = feed.scrollHeight;
-  }
+  });
 });
 $('ai-form').addEventListener('keydown', event => {
   if (event.target.name !== 'message' || event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
@@ -3851,9 +3891,65 @@ $('login-form').addEventListener('submit', async event => {
     if (configuring || !$('signin').hidden) focus?.focus();
   }
 });
+const syncNotice = nowNotice($('sync-task'), $('sync-task-detail'), $('sync-task-toggle'));
+$('sync-task-icon').append(icon('sync'));
+let syncRun, syncHideTimer;
+function clearSyncNotice() {
+  clearTimeout(syncHideTimer);
+  syncRun = undefined;
+  syncNotice.hide(true);
+  $('sync-task-description').textContent = $('sync-task-text').textContent = '';
+}
+$('sync-task-dismiss').addEventListener('click', clearSyncNotice);
+function showSyncNotice(text, count, detail, result = '') {
+  $('sync-task').dataset.result = result;
+  $('sync-task-title').textContent = result === 'error' ? '동기화 실패 원인' : '전체 동기화';
+  $('sync-task-text').textContent = text;
+  $('sync-task-count').textContent = count;
+  $('sync-task-description').textContent = detail;
+  $('sync-task-dismiss').hidden = !result;
+  syncNotice.show();
+}
+function syncCounts(row) {
+  return '받은 파일 ' + (row.downloaded || 0) + '개 · 건너뜀 ' + (row.skipped || 0) + '개' +
+    (row.errors ? ' · 오류 ' + row.errors + '건' : '');
+}
+api.onSyncProgress((id, row) => {
+  if (!syncRun || syncRun !== id) return;
+  const detail = row.file ? row.file + ' · ' + bytes(row.received) + (row.size ? ' / ' + bytes(row.size) : '') :
+    row.checked !== undefined ? '파일 비교 중 · ' + row.checked + ' / ' + row.files :
+    row.downloaded === undefined ? '파일 목록 확인 중…' : syncCounts(row);
+  const progress = row.file ? bytes(row.received) : row.checked !== undefined ? row.checked + '개 확인' :
+    row.downloaded !== undefined ? row.downloaded + row.skipped + row.errors + '개 처리' : '';
+  showSyncNotice(row.name + ' 동기화 중', [row.index + ' / ' + row.total, progress].filter(Boolean).join(' · '), row.name + '\n' + detail);
+});
 $('sync-now').addEventListener('click', async () => {
   if (!syncAreas.length) return openSettings('sync');
-  try { await api.syncAll(); } catch (error) { toast(error.message); }
+  if (syncRun) return;
+  const id = syncRun = crypto.randomUUID();
+  clearTimeout(syncHideTimer);
+  syncNotice.collapse();
+  showSyncNotice('동기화 준비 중…', '', '등록된 폴더를 확인하고 있습니다.');
+  try {
+    const rows = await api.syncAll(id);
+    if (syncRun !== id) return;
+    if (!rows) return clearSyncNotice();
+    const failed = rows.filter(row => row.errors);
+    const detail = [...failed, ...rows.filter(row => !row.errors)].map(row =>
+      row.name + ' · ' + (row.errors ? (row.message || '동기화 실패') : syncCounts(row))).join('\n');
+    showSyncNotice(failed.length ? '동기화 실패 · 원인 보기' : '동기화 완료',
+      failed.length ? failed.length + '곳' : rows.length + '곳', detail, failed.length ? 'error' : 'success');
+  } catch (error) {
+    if (syncRun === id) showSyncNotice('동기화 실패 · 원인 보기', '', error.message, 'error');
+  } finally {
+    if (syncRun === id) {
+      syncRun = undefined;
+      $('sync-task-detail').scrollTop = 0;
+      if ($('sync-task').dataset.result === 'success') syncHideTimer = setTimeout(() => {
+        if (!$('sync-task').hasAttribute('data-details-open')) syncNotice.hide();
+      }, 5000);
+    }
+  }
 });
 $('edit-button').addEventListener('click', () => openEditor());
 for (const id of ['account-button', 'signin-settings', 'server-settings']) {

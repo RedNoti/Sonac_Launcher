@@ -25,8 +25,8 @@ const collectMenu = `(() => {
   return {url:location.href,links:anchors.slice(0,500).map(a=>a.href)};
 })()`;
 
-function createMenuDiscovery({ BrowserWindow, session }, { ttlMs = 300000, timeoutMs = 20000 } = {}) {
-  const cache = new Map(), pending = new Map(), lanes = [Promise.resolve(), Promise.resolve()];
+function createMenuDiscovery({ BrowserWindow, session }, { ttlMs = 300000, timeoutMs = 20000, lowMemory = false } = {}) {
+  const cache = new Map(), pending = new Map(), lanes = Array.from({ length: lowMemory ? 1 : 2 }, () => Promise.resolve());
   let lane = 0;
   async function render(url, signal) {
     signal.throwIfAborted();
@@ -45,7 +45,7 @@ function createMenuDiscovery({ BrowserWindow, session }, { ttlMs = 300000, timeo
       const next = URL.parse(details.url);
       const supported = next && (next.protocol === 'https:' || origin.protocol === 'http:' && next.origin === origin.origin || ['data:', 'blob:'].includes(next.protocol));
       const blockedLocal = next && next.origin !== origin.origin && /^(?:localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[::1\])/iu.test(next.hostname);
-      callback({ cancel: !supported || !!blockedLocal || details.resourceType === 'subFrame' ||
+      callback({ cancel: !supported || !!blockedLocal || ['subFrame', 'media', 'font', 'image'].includes(details.resourceType) ||
         details.resourceType === 'mainFrame' && !navigationAllowed(details.url) });
     });
     const preventDownload = event => event.preventDefault();

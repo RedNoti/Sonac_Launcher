@@ -67,3 +67,22 @@ test('cancelling discovery destroys its hidden window and does not cache an unfi
   assert.equal(env.windows[0].destroyed, true);
   assert.equal(env.clears, 2);
 });
+
+test('8 GB mode runs only one menu renderer and releases it before the next site', async () => {
+  const env = environment(true);
+  const discover = createMenuDiscovery(env.deps, { lowMemory: true });
+  const first = new AbortController(), second = new AbortController();
+  const a = discover('https://site.test/', first.signal);
+  const b = discover('https://second.test/', second.signal);
+  await nextTurn();
+  assert.equal(env.windows.length, 1);
+  assert.equal(env.blocked('https://site.test/banner.jpg', 'image'), true);
+  assert.equal(env.blocked('https://site.test/menu.js', 'script'), false);
+  first.abort();
+  await assert.rejects(a, { name: 'AbortError' });
+  await nextTurn();
+  assert.equal(env.windows[0].destroyed, true);
+  assert.equal(env.windows.length, 2);
+  second.abort();
+  await assert.rejects(b, { name: 'AbortError' });
+});

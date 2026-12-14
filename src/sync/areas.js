@@ -42,19 +42,23 @@ async function linkResponse(value, signal) {
   throw new Error('파일 주소의 리디렉션이 너무 많습니다.');
 }
 
-async function stageArchive(response, directory, signal) {
+async function stageArchive(response, directory, signal, transfer) {
   const chunks = [];
   let size = 0;
   if (!response.body) throw new Error('GitHub 압축 파일을 받을 수 없습니다.');
+  const total = Number(response.headers?.get?.('content-length')) || null;
   for await (const chunk of response.body) {
     size += chunk.length;
     if (size > maxZip) throw new Error('GitHub 압축 파일은 64 MiB까지 받을 수 있습니다.');
-    chunks.push(Buffer.from(chunk));
+    chunks.push(chunk);
+    transfer?.('GitHub ZIP', size, total);
   }
   let expanded = 0;
   let root;
   const names = new Set();
-  const entries = unzipSync(Buffer.concat(chunks, size), { filter(entry) {
+  const archive = Buffer.concat(chunks, size);
+  chunks.length = 0;
+  const entries = unzipSync(archive, { filter(entry) {
     const [prefix, ...parts] = entry.name.split('/');
     root ??= prefix;
     if (!prefix || root !== prefix || !parts.length) throw new Error('GitHub 압축 파일의 경로가 올바르지 않습니다.');
@@ -71,13 +75,14 @@ async function stageArchive(response, directory, signal) {
     names.add(name);
     return true;
   } });
-  const files = Object.entries(entries);
+  const files = Object.keys(entries);
   if (!files.length) throw new Error('GitHub 압축 파일에 저장할 파일이 없습니다.');
   const plan = [];
-  for (const [entry, bytes] of files) {
+  for (const entry of files) {
     signal.throwIfAborted();
     const staged = path.join(directory, 'file-' + plan.length);
-    await fs.writeFile(staged, bytes, { flag: 'wx', mode: 0o600 });
+    await fs.writeFile(staged, entries[entry], { flag: 'wx', mode: 0o600 });
+    delete entries[entry];
     plan.push({ name: entry.slice(entry.indexOf('/') + 1), staged });
   }
   return plan;
@@ -92,10 +97,12 @@ async function destinationFor(root, name) {
   return { destination, info };
 }
 
-async function applyFiles(root, directory, plan, signal) {
+async function applyFiles(root, directory, plan, signal, progress) {
   const changes = [];
+  let checked = 0;
   for (const item of plan) {
     signal.throwIfAborted();
+    progress?.({ checked: checked++, files: plan.length });
     const { destination, info } = await destinationFor(root, item.name);
     if (info && info.size === (await fs.stat(item.staged)).size &&
         await sha256(destination) === await sha256(item.staged)) continue;
@@ -111,6 +118,7 @@ async function applyFiles(root, directory, plan, signal) {
       if (info) await fs.copyFile(item.destination, item.backup);
       await fs.rename(item.staged, item.destination);
       applied.push({ ...item, hadFile: !!info });
+      progress?.({ downloaded: applied.length, skipped: plan.length - changes.length, errors: 0 });
     }
   } catch (error) {
     let restoreFailed = false;
@@ -129,7 +137,7 @@ async function applyFiles(root, directory, plan, signal) {
   return changes.length;
 }
 
-async function syncExternal(area, root, { token, signal }) {
+async function syncExternal(area, root, { token, signal, progress, transfer }) {
   await guardedFolder(root, root);
   const directory = await fs.mkdtemp(path.join(root, '.sonac-stage-'));
   let keepBackup = false;
@@ -140,7 +148,7 @@ async function syncExternal(area, root, { token, signal }) {
       commit = await github.latestCommit(area.repository, area.branch, token, signal);
       const response = await github.archive(area.repository, commit.sha, token,
         AbortSignal.any([signal, AbortSignal.timeout(10 * 60 * 1000)]));
-      plan = await stageArchive(response, directory, signal);
+      plan = await stageArchive(response, directory, signal, transfer);
     } else {
       const response = await linkResponse(area.url, signal);
       const staged = path.join(directory, 'file-0');
@@ -158,7 +166,7 @@ async function syncExternal(area, root, { token, signal }) {
       }
       plan = [{ name: area.filename, staged }];
     }
-    const downloaded = await applyFiles(root, directory, plan, signal);
+    const downloaded = await applyFiles(root, directory, plan, signal, progress);
     return { files: plan.map(file => file.name), downloaded, skipped: plan.length - downloaded, errors: 0, commit };
   } catch (error) {
     keepBackup = error instanceof RestoreError;

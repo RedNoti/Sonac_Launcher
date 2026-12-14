@@ -177,7 +177,7 @@ async function downloadFile(store, row, destination, { signal, replace = false, 
   }
 }
 
-async function signedSync(store, settings, { signal, file, layout, scan = false }) {
+async function signedSync(store, settings, { signal, file, layout, progress, transfer, scan = false }) {
   const root = path.resolve(settings.local);
   await guardedFolder(root, root);
   const record = await readSignedFiles(store, settings.remote, settings.integrityKey, settings.integrityRevision, signal);
@@ -209,7 +209,7 @@ async function signedSync(store, settings, { signal, file, layout, scan = false 
       counts.skipped++;
     } else {
       try {
-        if (await downloadFile(store, row, destination, { signal, root })) counts.downloaded++;
+        if (await downloadFile(store, row, destination, { signal, root, transfer })) counts.downloaded++;
         else counts.skipped++;
       } catch (error) {
         if (signal.aborted || networkFailure(error) || [106, 107, 119].includes(error.dsmCode)) throw error;
@@ -219,12 +219,13 @@ async function signedSync(store, settings, { signal, file, layout, scan = false 
       }
     }
     file?.(item.name);
+    progress?.(counts);
   }
   return counts;
 }
 
 async function pullFiles(store, settings, { signal, progress, layout, file, transfer }) {
-  if (settings.integrityKey) return signedSync(store, settings, { signal, file, layout });
+  if (settings.integrityKey) return signedSync(store, settings, { signal, file, layout, progress, transfer });
   const root = path.resolve(settings.local);
   await guardedFolder(root, root);
   const pending = [{ remote: settings.remote, local: root, depth: 0 }];

@@ -161,15 +161,22 @@
   <footer id="signin-version" class="signin-version" aria-label="앱 버전" hidden></footer>
 
   <dialog id="nas-admin-dialog" class="nas-admin-dialog" aria-labelledby="nas-admin-title">
-    <header class="dialog-header"><h2 id="nas-admin-title">NAS 관리</h2><button id="nas-admin-close" class="close" type="button" aria-label="닫기">×</button></header>
-    <nav class="nas-admin-tabs" aria-label="NAS 관리 메뉴">
-      <button type="button" data-nas-admin="resources" aria-pressed="false">리소스 모니터</button>
-      <button type="button" data-nas-admin="logs" aria-pressed="false">로그 센터</button>
-      <button type="button" data-nas-admin="storage" aria-pressed="false">저장소 관리자</button>
-    </nav>
-    <div class="nas-admin-toolbar"><p id="nas-admin-checked" class="work-meta" role="status"></p><button id="nas-admin-refresh" type="button">새로고침</button></div>
+    <h2 id="nas-admin-title" class="nas-admin-sr">NAS 관리</h2>
+    <header class="nas-admin-header">
+      <nav class="nas-admin-tabs" role="tablist" aria-label="NAS 관리 메뉴">
+        <button type="button" id="nas-admin-tab-resources" role="tab" data-nas-admin="resources" aria-controls="nas-admin-panel-resources" aria-selected="false" tabindex="-1">리소스 모니터</button>
+        <button type="button" id="nas-admin-tab-logs" role="tab" data-nas-admin="logs" aria-controls="nas-admin-panel-logs" aria-selected="false" tabindex="-1">로그 센터</button>
+        <button type="button" id="nas-admin-tab-storage" role="tab" data-nas-admin="storage" aria-controls="nas-admin-panel-storage" aria-selected="false" tabindex="-1">저장소 관리자</button>
+      </nav>
+      <div class="nas-admin-actions"><button id="nas-admin-refresh" class="account-button" type="button" aria-label="새로고침" title="새로고침"></button><button id="nas-admin-close" class="account-button" type="button" aria-label="닫기" title="닫기">×</button></div>
+    </header>
+    <p id="nas-admin-checked" class="nas-admin-sr" role="status"></p>
     <p id="nas-admin-error" class="notice bad" role="alert" hidden></p>
-    <div id="nas-admin-content" class="nas-admin-content"></div>
+    <div id="nas-admin-content" class="nas-admin-content"><div class="nas-admin-track">
+      <div id="nas-admin-panel-resources" class="nas-admin-page" role="tabpanel" aria-labelledby="nas-admin-tab-resources" tabindex="0" inert></div>
+      <div id="nas-admin-panel-logs" class="nas-admin-page" role="tabpanel" aria-labelledby="nas-admin-tab-logs" tabindex="0" inert></div>
+      <div id="nas-admin-panel-storage" class="nas-admin-page" role="tabpanel" aria-labelledby="nas-admin-tab-storage" tabindex="0" inert></div>
+    </div></div>
     <footer id="nas-admin-pagination" class="nas-admin-pagination" hidden><button id="nas-admin-previous" type="button">이전</button><span id="nas-admin-page"></span><button id="nas-admin-next" type="button">다음</button></footer>
   </dialog>
 
@@ -885,6 +892,19 @@
     <div id="update-message" role="status"></div>
   </div>
   <div id="notice-dock" aria-label="재생 및 작업 알림">
+  <section id="sync-task" class="now-notice" aria-label="동기화 알림" hidden>
+    <div id="sync-task-detail" class="now-detail" inert>
+      <div class="now-detail-heading"><strong id="sync-task-title">전체 동기화</strong></div>
+      <p id="sync-task-description" class="now-detail-note"></p>
+    </div>
+    <div class="now-row">
+      <button id="sync-task-toggle" class="now-toggle" type="button" aria-expanded="false" aria-controls="sync-task-detail">
+        <span id="sync-task-icon" class="now-ring now-ring-icon" aria-hidden="true"></span>
+        <span id="sync-task-text" class="now-text" role="status"></span><span id="sync-task-count" class="now-percent"></span><span class="now-chevron" aria-hidden="true"></span>
+      </button>
+      <button id="sync-task-dismiss" type="button" class="now-action" hidden>닫기</button>
+    </div>
+  </section>
   <section id="ai-task-notice" class="now-notice" aria-label="AI 작업 알림" hidden>
     <div id="ai-task-detail" class="now-detail" inert>
       <div class="now-detail-heading"><strong id="ai-task-title">AI 채팅</strong><button id="ai-task-dismiss" type="button" aria-label="AI 알림 닫기" hidden>×</button></div>
