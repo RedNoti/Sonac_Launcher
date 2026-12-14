@@ -4714,6 +4714,7 @@ api.onTransfer(info => {
 });
 
 
+window.fitHomeLayout($('home'), $('groups'), $('area-list'));
 drawTiles();
 const [serverId, serverLabel, serverGlyph] = serverTile;
 $('signin-services').append(tile(serverLabel, serverId, () => activate(serverId), serverGlyph));

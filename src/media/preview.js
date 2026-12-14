@@ -23,6 +23,7 @@ const files = {
   'app.js': 'text/javascript; charset=utf-8',
   'workspace/workspace-ui.js': 'text/javascript; charset=utf-8',
   'shared/notice-dock.js': 'text/javascript; charset=utf-8',
+  'shared/home-layout.js': 'text/javascript; charset=utf-8',
   'shared/icons.js': 'text/javascript; charset=utf-8',
   'media/preview-ui.mjs': 'text/javascript; charset=utf-8',
   'media/media-subtitles.mjs': 'text/javascript; charset=utf-8',
