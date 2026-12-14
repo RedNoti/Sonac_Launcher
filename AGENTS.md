@@ -10,3 +10,5 @@
 - Windows 업데이트 변경 시 숨김 PowerShell이 별도 설치 도우미를 시작하는지, 런처가 `helper-ready`를 기다린 뒤 종료하는지, 도우미가 MSI 설치 후 `resources\sonac-release.txt`를 확인하고 재실행하는지 점검한다.
 - 릴리스마다 `npm run check`와 `node --test test/update-manifest.test.js`를 실행한다. Apple Silicon DMG와 Windows x64 MSI를 만들고, 두 매니페스트의 채널·버전·서명·설치 파일 해시를 확인한다. 알파는 `SONAC_RELEASE_CHANNEL=a npm run build`로 빌드한다.
 - Mac에서 MSI를 만드는 과정과 Windows에서 설치 및 자동 재실행을 확인하는 과정을 구분해서 보고한다. 이전 버전의 업데이트 도우미가 실패하면 a0.3.7 MSI를 수동 설치한 뒤, 같은 키로 서명한 상위 버전으로 업데이트를 검증한다. 실패 로그는 `%APPDATA%\sonac launcher\update-logs`에서 확인한다.
+
+- 사용자 선호(2026-12-15): Mac Actions가 지연되면 러너 배정 전 대기와 실제 빌드 지연을 구분하고 배포를 끝까지 확인한다. Apple Silicon을 유지한다. 재시도 절차와 확인된 원인은 [macOS 러너 대응 기록](docs/releases/macos-runner-troubleshooting.md)을 따른다. queued + runner_name=null + 실행 단계 없음이면 호스트 배정 대기로 판단하고, 수 분 지속 시 종료 확인 후 동일 태그로 재시도한다. 재실행이 계속 대기하면 main 워크플로에서 source_ref=원래 태그로 새 실행하는 우회책을 사용한다. main 전환이 장애를 해결한다고 단정하지 않는다. 이미 빌드 단계가 실행 중이면 해당 단계 로그를 확인한다.
