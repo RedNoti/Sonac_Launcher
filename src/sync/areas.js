@@ -13,6 +13,8 @@ const { getStat, guardedFolder } = require('./sync');
 const { safeName: fileName } = require('../nas/nas-integrity');
 const github = require('../github/github');
 
+const { unchanged } = require('./sync-conflicts');
+
 const maxZip = 64 * 1024 * 1024;
 const maxExpanded = 256 * 1024 * 1024;
 class RestoreError extends Error {}
@@ -97,16 +99,18 @@ async function destinationFor(root, name) {
   return { destination, info };
 }
 
-async function applyFiles(root, directory, plan, signal, progress) {
+async function applyFiles(root, directory, plan, signal, progress, decide) {
   const changes = [];
   let checked = 0;
   for (const item of plan) {
     signal.throwIfAborted();
     progress?.({ checked: checked++, files: plan.length });
     const { destination, info } = await destinationFor(root, item.name);
-    if (info && info.size === (await fs.stat(item.staged)).size &&
-        await sha256(destination) === await sha256(item.staged)) continue;
-    changes.push({ ...item, destination, mode: info?.mode, backup: path.join(directory, 'backup-' + changes.length) });
+    const hash = info && await sha256(destination);
+    if (info && hash === await sha256(item.staged)) continue;
+    if (info && decide && !await decide({ name: item.name, localModified: info.mtimeMs, remoteModified: null })) continue;
+    const snapshot = info ? { size: info.size, mtimeMs: info.mtimeMs, hash } : null;
+    changes.push({ ...item, destination, snapshot, mode: info?.mode, backup: path.join(directory, 'backup-' + changes.length) });
   }
 
   const applied = [];
@@ -115,6 +119,8 @@ async function applyFiles(root, directory, plan, signal, progress) {
       signal.throwIfAborted();
       const { info } = await destinationFor(root, item.name);
       if (item.mode !== undefined) await fs.chmod(item.staged, item.mode & 0o777);
+      if (item.snapshot) await unchanged(item.destination, item.snapshot);
+      else if (info) throw new Error('동기화 중 같은 이름의 PC 파일이 생겨 보존했습니다. · ' + item.name);
       if (info) await fs.copyFile(item.destination, item.backup);
       await fs.rename(item.staged, item.destination);
       applied.push({ ...item, hadFile: !!info });
@@ -137,7 +143,7 @@ async function applyFiles(root, directory, plan, signal, progress) {
   return changes.length;
 }
 
-async function syncExternal(area, root, { token, signal, progress, transfer }) {
+async function syncExternal(area, root, { token, signal, progress, transfer, decide }) {
   await guardedFolder(root, root);
   const directory = await fs.mkdtemp(path.join(root, '.sonac-stage-'));
   let keepBackup = false;
@@ -166,7 +172,7 @@ async function syncExternal(area, root, { token, signal, progress, transfer }) {
       }
       plan = [{ name: area.filename, staged }];
     }
-    const downloaded = await applyFiles(root, directory, plan, signal, progress);
+    const downloaded = await applyFiles(root, directory, plan, signal, progress, decide);
     return { files: plan.map(file => file.name), downloaded, skipped: plan.length - downloaded, errors: 0, commit };
   } catch (error) {
     keepBackup = error instanceof RestoreError;

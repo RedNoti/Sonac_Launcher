@@ -10,6 +10,8 @@ const { childPath, networkFailure } = require('../nas/storage');
 const { manifestName, safeName, readSignedFiles } = require('../nas/nas-integrity');
 const { sha256 } = require('../updates/update-manifest');
 
+const { unchanged } = require('./sync-conflicts');
+
 const LAYOUT_FILE = 'sonac-launcher.config.json';
 const LAYOUT_LIMIT = 65536;
 const LINK_IDS = new Set(['dsm', 'drive', 'photos', 'containers', 'github', 'nas-git']);
@@ -112,17 +114,20 @@ async function guardedFolder(root, folder, create = false) {
   return true;
 }
 
-async function downloadFile(store, row, destination, { signal, replace = false, root, transfer } = {}) {
+async function downloadFile(store, row, destination, { signal, replace = false, root, transfer, decide } = {}) {
   const folder = path.dirname(destination);
   if (root && !await guardedFolder(root, folder)) throw new Error('저장 폴더를 찾을 수 없습니다.');
   const existing = await getStat(destination);
   if (existing && !existing.isFile()) throw new Error('저장 위치에 같은 이름의 폴더 또는 링크가 있습니다.');
-  if (existing && !replace) {
+  if (existing && !replace && !decide) {
     if (row.sha256 && (existing.size !== row.size || await sha256(destination) !== row.sha256)) {
       throw new Error('기존 로컬 파일이 NAS 서명 목록과 다릅니다. 기존 파일을 보존했습니다.');
     }
     return false;
   }
+  if (existing && !replace && decide?.inspect && !decide.inspect({
+    localModified: existing.mtimeMs, remoteModified: row.modified ?? null
+  })) return false;
   const temp = path.join(folder, '.sonac-' + randomUUID() + '.part');
   const response = await store.download(row.path, signal);
   try {
@@ -151,6 +156,16 @@ async function downloadFile(store, row, destination, { signal, replace = false, 
     if (hash && hash.digest('hex') !== row.sha256) throw new Error('NAS 파일의 SHA-256이 서명 목록과 다릅니다.');
     signal?.throwIfAborted();
     if (root && !await guardedFolder(root, folder)) throw new Error('저장 폴더를 찾을 수 없습니다.');
+    if (existing && decide && !replace) {
+      const hash = await sha256(destination);
+      if (hash === await sha256(temp)) return false;
+      const snapshot = { size: existing.size, mtimeMs: existing.mtimeMs, hash };
+      if (!await decide({ name: row.path || row.name, localModified: existing.mtimeMs, remoteModified: row.modified ?? null })) return false;
+      signal?.throwIfAborted();
+      await unchanged(destination, snapshot);
+      replace = true;
+    }
+    if (Number.isFinite(row.modified) && row.modified > 0) await fs.utimes(temp, new Date(), new Date(row.modified));
     if (replace) {
       await fs.rename(temp, destination);
     } else {
@@ -177,7 +192,7 @@ async function downloadFile(store, row, destination, { signal, replace = false, 
   }
 }
 
-async function signedSync(store, settings, { signal, file, layout, progress, transfer, scan = false }) {
+async function signedSync(store, settings, { signal, file, layout, progress, transfer, decide, scan = false }) {
   const root = path.resolve(settings.local);
   await guardedFolder(root, root);
   const record = await readSignedFiles(store, settings.remote, settings.integrityKey, settings.integrityRevision, signal);
@@ -209,7 +224,7 @@ async function signedSync(store, settings, { signal, file, layout, progress, tra
       counts.skipped++;
     } else {
       try {
-        if (await downloadFile(store, row, destination, { signal, root, transfer })) counts.downloaded++;
+        if (await downloadFile(store, row, destination, { signal, root, transfer, decide })) counts.downloaded++;
         else counts.skipped++;
       } catch (error) {
         if (signal.aborted || networkFailure(error) || [106, 107, 119].includes(error.dsmCode)) throw error;
@@ -224,8 +239,8 @@ async function signedSync(store, settings, { signal, file, layout, progress, tra
   return counts;
 }
 
-async function pullFiles(store, settings, { signal, progress, layout, file, transfer }) {
-  if (settings.integrityKey) return signedSync(store, settings, { signal, file, layout, progress, transfer });
+async function pullFiles(store, settings, { signal, progress, layout, file, transfer, decide }) {
+  if (settings.integrityKey) return signedSync(store, settings, { signal, file, layout, progress, transfer, decide });
   const root = path.resolve(settings.local);
   await guardedFolder(root, root);
   const pending = [{ remote: settings.remote, local: root, depth: 0 }];
@@ -261,7 +276,7 @@ async function pullFiles(store, settings, { signal, progress, layout, file, tran
           if (folder.depth >= 39) throw new Error('동기화 폴더의 깊이가 너무 큽니다.');
           pending.push({ remote: row.path, local: destination, depth: folder.depth + 1 });
         } else {
-          const downloaded = await downloadFile(store, row, destination, { signal, root, transfer });
+          const downloaded = await downloadFile(store, row, destination, { signal, root, transfer, decide });
           if (downloaded) counts.downloaded++;
           else counts.skipped++;
           if (file && (downloaded || (await getStat(destination))?.isFile())) {
@@ -302,6 +317,7 @@ async function scanMissing(store, settings, signal, file) {
         folders.push({ remote: entry.path, local: destination, depth: folder.depth + 1 });
       } else {
         if (!info.isFile()) throw new Error('저장 위치에 같은 이름의 폴더 또는 링크가 있습니다.');
+        if (Number.isFinite(entry.modified) && entry.modified > info.mtimeMs + 1000) result.pending = true;
         result.skipped++;
         if (info.isFile()) file?.(path.relative(root, destination).split(path.sep).join('/'));
       }

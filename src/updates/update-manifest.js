@@ -4,7 +4,7 @@ const { createHash, verify } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 
 const releaseVersion = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2,4}$/u;
-const suffixes = { 'mac-arm64': '-mac-arm64.dmg', 'win-x64': '-win-x64.msi' };
+const suffixes = { 'mac-arm64': '-mac-arm64.dmg', 'win-x64': '-win-x64.msi', 'linux-x64': '-linux-x64.deb' };
 const releaseChannels = ['a', 'b', 'R'];
 
 function parseTag(tag) {

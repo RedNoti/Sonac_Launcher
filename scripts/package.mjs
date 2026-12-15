@@ -25,15 +25,15 @@ const appName = manifest.productName;
 const appId = 'kr.sonac.launcher';
 const version = manifest.releaseVersion ?? manifest.version;
 
-if (!['mac', 'win'].includes(target) || !['arm64', 'x64'].includes(arch) ||
-    (target === 'win' && arch !== 'x64') || (target === 'mac' && process.platform !== 'darwin')) {
+if (!['mac', 'win', 'linux'].includes(target) || !['arm64', 'x64'].includes(arch) ||
+    (['win', 'linux'].includes(target) && arch !== 'x64') || (target === 'mac' && process.platform !== 'darwin')) {
   throw new Error('사용법: node scripts/package.mjs mac [arm64|x64] 또는 win [x64]');
 }
 
 const dist = path.join(root, 'dist');
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'sonac-package-'));
 const installerPrefix = manifest.name + '-';
-const installerSuffix = target === 'mac' ? '-mac-' + arch + '.dmg' : '-win-x64.msi';
+const installerSuffix = target === 'mac' ? '-mac-' + arch + '.dmg' : target === 'linux' ? '-linux-x64.deb' : '-win-x64.msi';
 const installerName = installerPrefix + version + installerSuffix;
 const versionFromFilename = filename => filename.slice(installerPrefix.length, -installerSuffix.length);
 const isRelease = releaseVersion.test(version);
@@ -56,7 +56,7 @@ function command(executable, args, opts = {}) {
 }
 
 async function electronZip() {
-  const platform = target === 'mac' ? 'darwin' : 'win32';
+  const platform = target === 'mac' ? 'darwin' : target === 'linux' ? 'linux' : 'win32';
   const name = ['electron', 'v' + electronVersion, platform, arch].join('-') + '.zip';
   let filename = process.env.SONAC_ELECTRON_ZIP;
   if (!filename) {
@@ -193,13 +193,13 @@ function plist(file, key, value) {
 async function stageTerminal(resources) {
   const source = path.join(root, 'node_modules', 'node-pty');
   const destination = path.join(resources, 'node_modules', 'node-pty');
-  const platform = (target === 'mac' ? 'darwin-' : 'win32-') + arch;
+  const platform = (target === 'mac' ? 'darwin-' : target === 'linux' ? 'linux-' : 'win32-') + arch;
   const native = path.join(destination, 'prebuilds', platform);
   await fs.mkdir(native, { recursive: true });
   for (const file of ['package.json', 'LICENSE', 'lib']) {
     await fs.cp(path.join(source, file), path.join(destination, file), { recursive: true });
   }
-  await fs.cp(path.join(source, 'prebuilds', platform), native, {
+  await fs.cp(target === 'linux' ? path.join(source, 'build/Release') : path.join(source, 'prebuilds', platform), native, {
     recursive: true, filter: entry => !entry.endsWith('.pdb')
   });
   if (target === 'mac') {
@@ -258,6 +258,33 @@ async function packageMac(extracted, archive, output) {
     icon: path.join(resources, 'SonacLauncher.icns'), command });
   notarizeMacImage(output, signing, command);
   command('/usr/bin/hdiutil', ['verify', output]);
+}
+
+async function packageLinux(extracted, archive, output) {
+  const stage = path.join(work, 'deb');
+  const app = path.join(stage, 'opt', 'sonac-launcher');
+  await fs.mkdir(path.dirname(app), { recursive: true });
+  await fs.rename(extracted, app);
+  const resources = path.join(app, 'resources');
+  await fs.copyFile(archive, path.join(resources, 'app.asar'));
+  await fs.rm(path.join(resources, 'default_app.asar'), { force: true });
+  await fs.writeFile(path.join(resources, 'sonac-release.txt'), updateChannel + version + '\n');
+  await stageTerminal(resources);
+  const executable = path.join(app, 'sonac-launcher');
+  await fs.rename(path.join(app, 'electron'), executable);
+  await fs.chmod(executable, 0o755);
+  await fs.chmod(path.join(app, 'chrome-sandbox'), 0o4755);
+  await flipFuses(executable, fuses);
+  const applications = path.join(stage, 'usr/share/applications');
+  const icons = path.join(stage, 'usr/share/icons/hicolor/256x256/apps');
+  await fs.mkdir(applications, { recursive: true }); await fs.mkdir(icons, { recursive: true });
+  await fs.copyFile(path.join(root, 'src/ui/assets/app.png'), path.join(icons, 'sonac-launcher.png'));
+  await fs.writeFile(path.join(applications, 'sonac-launcher.desktop'),
+    '[Desktop Entry]\nType=Application\nName=sonac launcher\nExec=/opt/sonac-launcher/sonac-launcher %U\nIcon=sonac-launcher\nTerminal=false\nCategories=Utility;Network;\n');
+  await fs.mkdir(path.join(stage, 'DEBIAN'));
+  await fs.writeFile(path.join(stage, 'DEBIAN/control'),
+    'Package: sonac-launcher\nVersion: ' + manifest.version + '\nArchitecture: amd64\nMaintainer: SONAC\nSection: utils\nPriority: optional\nDepends: libgtk-3-0, libnss3, libxss1, libasound2 | libasound2t64, libgbm1, libx11-xcb1, libsecret-1-0\nDescription: Sonac Launcher desktop application\n');
+  command('dpkg-deb', ['--root-owner-group', '--build', stage, output]);
 }
 
 async function packageWindows(extracted, archive, output) {
@@ -335,6 +362,7 @@ try {
   staging = await fs.mkdtemp(path.join(dist, '.package-'));
   const output = path.join(staging, installerName);
   if (target === 'mac') await packageMac(extracted, archive, output);
+  else if (target === 'linux') await packageLinux(extracted, archive, output);
   else await packageWindows(extracted, archive, output);
   const installer = path.join(dist, installerName);
   await fs.rename(output, installer);

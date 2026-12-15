@@ -12,3 +12,5 @@
 - Mac에서 MSI를 만드는 과정과 Windows에서 설치 및 자동 재실행을 확인하는 과정을 구분해서 보고한다. 이전 버전의 업데이트 도우미가 실패하면 a0.3.7 MSI를 수동 설치한 뒤, 같은 키로 서명한 상위 버전으로 업데이트를 검증한다. 실패 로그는 `%APPDATA%\sonac launcher\update-logs`에서 확인한다.
 
 - 사용자 선호(2026-12-15): Mac Actions가 지연되면 러너 배정 전 대기와 실제 빌드 지연을 구분하고 배포를 끝까지 확인한다. Apple Silicon을 유지한다. 재시도 절차와 확인된 원인은 [macOS 러너 대응 기록](docs/releases/macos-runner-troubleshooting.md)을 따른다. queued + runner_name=null + 실행 단계 없음이면 호스트 배정 대기로 판단하고, 수 분 지속 시 종료 확인 후 동일 태그로 재시도한다. 재실행이 계속 대기하면 main 워크플로에서 source_ref=원래 태그로 새 실행하는 우회책을 사용한다. main 전환이 장애를 해결한다고 단정하지 않는다. 이미 빌드 단계가 실행 중이면 해당 단계 로그를 확인한다.
+
+- 사용자 선호(2026-12-16): 앞으로 모든 빌드는 Windows x64 MSI, Mac Apple Silicon DMG, Linux x64(ARM 제외) 설치 파일을 함께 GitHub 릴리스에 업로드한다. Linux 기본 형식은 Ubuntu·Debian용 .deb이며, Linux Actions에서 Electron ABI에 맞춘 node-pty 빌드와 패키지·네이티브 터미널 실행 검증을 수행한다. Linux는 현재 설치 파일을 내려받아 설치하며 자동 설치 업데이트 지원 여부를 구분해 보고한다.

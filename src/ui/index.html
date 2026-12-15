@@ -16,6 +16,7 @@
   <script defer src="nas/admin-ui.js"></script>
   <script defer src="shared/home-layout.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="shared/ui-feedback.js"></script>
 </head>
 <body>
   <main id="usage-setup" class="usage-setup" aria-label="첫 실행 설정" hidden>
@@ -590,6 +591,16 @@
           <label class="setting-option">
             <span>파일 작업 확인창 생략 <small>업로드·이동·삭제를 바로 실행합니다. 필수 보안 확인은 항상 표시됩니다.</small></span>
             <input id="settings-skip-file-confirmations" class="setting-switch" type="checkbox" role="switch">
+          </label>
+          <label class="setting-option">
+            <span>동기화 충돌 확인 <small>내용이 다르고 서버 파일이 더 최신이 아니거나 날짜를 비교할 수 없으면 확인합니다. 자동 동기화는 확인 대상을 건너뜁니다.</small></span>
+            <input id="settings-sync-conflict-ask" class="setting-switch" type="checkbox" role="switch">
+          </label>
+          <label class="setting-option">
+            <span>확인을 끈 경우 <small>동기화하는 NAS·GitHub 파일에 적용됩니다.</small></span>
+            <select id="settings-sync-conflict-policy" aria-label="동기화 충돌 기본 처리">
+              <option value="keep">PC 파일 유지</option><option value="replace">서버 파일로 교체</option>
+            </select>
           </label>
           <label class="setting-option">
             <span>압축 풀기 선택창 생략 <small>일반 파일 작업 확인과 별도로 적용됩니다.</small></span>

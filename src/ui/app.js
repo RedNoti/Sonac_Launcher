@@ -34,6 +34,7 @@ let musicIdleJob;
 let musicNoticeRemembered = false;
 let musicNoticeExpired = false;
 let videoOpen = false;
+let fileVideoReturn;
 let subtitleUrl;
 let subtitleRequest;
 const players = {
@@ -1550,6 +1551,7 @@ function apply(next, animate = true) {
     clearMusicArtwork();
     players.video.subtitles = [];
     musicOpen = videoOpen = false;
+    fileVideoReturn = undefined;
     mediaPicker = undefined;
     clearTimeout(aiTitleTimer);
     if (servicePage === 'ai' && !state.serverUpdaterAccount) servicePage = undefined;
@@ -1744,6 +1746,9 @@ function drawSettings() {
   $('settings-tray').checked = !!state.trayVisible;
   $('settings-launch').checked = !!state.launchAtLogin;
   drawAppearanceControl();
+  $('settings-sync-conflict-ask').checked = state.syncConflictPolicy !== 'keep' && state.syncConflictPolicy !== 'replace';
+  $('settings-sync-conflict-policy').disabled = $('settings-sync-conflict-ask').checked;
+  $('settings-sync-conflict-policy').value = state.syncConflictPolicy === 'replace' ? 'replace' : 'keep';
   $('settings-skip-file-confirmations').checked = !!state.skipFileConfirmations;
   $('settings-skip-extract-confirmation').checked = !!state.skipExtractConfirmation;
   $('settings-extract-destination').value = state.extractInPlace ? 'here' : 'folder';
@@ -1953,6 +1958,19 @@ function openFileMenu(trigger, x, y) {
   const heading = make('div', $('selection-count').textContent, 'file-menu-heading');
   heading.setAttribute('role', 'presentation');
   menu.append(heading);
+  if (file && !file.directory && /\.(?:mp4|m4v|webm|mov|mkv)$/iu.test(file.name)) {
+    const play = button('플레이어로 재생', () => {
+      closeFileMenu();
+      fileVideoReturn = { mode: browserMode, folder: browserPath, player: players.video };
+      stopMedia('video');
+      players.video = { entries: [{ ...file, folder: browserPath, source: browserMode }], folder: browserPath, subtitles: [] };
+      drawVideoLibrary(players.video);
+      const entry = players.video.entries[0];
+      navigate(() => { browserMode = null; showMediaPlayer('video'); void playMedia('video', entry); });
+    });
+    play.setAttribute('role', 'menuitem'); play.prepend(icon('play'));
+    menu.append(play);
+  }
   let index = 0;
   const groups = [...$('selection-bar').querySelectorAll('.selection-group'), $('clear-selection')];
   for (const group of groups) {
@@ -2504,6 +2522,9 @@ function pickMediaFolder(kind) {
 }
 
 function openMediaPlayer(kind) {
+  if (kind === 'video' && fileVideoReturn) {
+    stopMedia('video'); players.video = fileVideoReturn.player; fileVideoReturn = undefined;
+  }
   const folder = players[kind].folder || state.settings.mediaFolders?.[kind];
   if (!folder) return pickMediaFolder(kind);
   showMediaPlayer(kind);
@@ -2750,7 +2771,7 @@ async function playMedia(kind, entry) {
   drawVideoSubtitles();
   const playback = $(kind + '-playback');
   try {
-    const { url } = await api.mediaPlay(id, kind, entry.folder || player.folder, entry.path);
+    const { url } = await api.mediaPlay(id, kind, entry.folder || player.folder, entry.path, undefined, undefined, entry.source || 'remote');
     if (player.id !== id) {
       void api.closePreview(id).catch(() => {});
       return;
@@ -3328,6 +3349,11 @@ $('audio-next').addEventListener('click', () => moveMusic(1));
 $('video-back').addEventListener('click', () => {
   videoOpen = false;
   stopMedia('video');
+  if (fileVideoReturn) {
+    const back = fileVideoReturn; fileVideoReturn = undefined; players.video = back.player;
+    drawVideoLibrary(players.video);
+    enterBrowser(back.mode, back.folder); return;
+  }
   drawMediaList('video');
   showPage();
   $('groups').querySelector('.tile:has(.video)')?.focus();
@@ -3991,6 +4017,13 @@ for (const [id, name] of [['settings-tray', 'trayVisible'], ['settings-launch', 
     notice('account-error');
     const next = name === 'remoteWrites' ? await api.remoteWrites(control.checked) : await api.setPreference(name, control.checked);
     apply(next);
+  }, error => { drawSettings(); reportSettings(error); }));
+}
+for (const id of ['settings-sync-conflict-ask', 'settings-sync-conflict-policy']) {
+  const control = $(id);
+  control.addEventListener('change', busy(control, async () => {
+    const policy = $('settings-sync-conflict-ask').checked ? 'ask' : $('settings-sync-conflict-policy').value;
+    apply(await api.setPreference('syncConflictPolicy', policy));
   }, error => { drawSettings(); reportSettings(error); }));
 }
 $('settings-extract-destination').addEventListener('change', busy($('settings-extract-destination'), async () => {

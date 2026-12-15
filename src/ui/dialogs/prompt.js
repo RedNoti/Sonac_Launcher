@@ -36,6 +36,7 @@ void api.details().then(value => {
     value.requiredConfirmation !== true && !value.choices;
   document.getElementById('prompt-skip').hidden = !allowSkipFileConfirmation;
   if (value.choices) {
+    if (value.rememberLabel) document.getElementById('prompt-remember').lastChild.textContent = value.rememberLabel;
     const actions = document.getElementById('prompt-actions');
     actions.classList.add('prompt-choices');
     document.getElementById('prompt-remember').hidden = !value.rememberChoice;

@@ -27,8 +27,51 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: node --test test/update-manifest.test.js
+  linux:
+    runs-on: ubuntu-24.04
+    env:
+      SONAC_RELEASE_CHANNEL: a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: Restore existing release configuration
+        env:
+          UPDATE_KEY: ${{ secrets.SONAC_UPDATE_KEY }}
+          FIREBASE_CONFIG: ${{ secrets.SONAC_FIREBASE_CONFIG }}
+        run: node scripts/restore-release-secrets.cjs
+      - name: Build Electron Linux terminal module
+        shell: bash
+        run: |
+          export npm_config_target="$(node -p "require('electron/package.json').version")"
+          export npm_config_disturl=https://electronjs.org/headers
+          export npm_config_arch=x64
+          npm rebuild node-pty --build-from-source
+      - run: npm run build:linux
+      - run: node scripts/verify-release.mjs linux-x64
+      - name: Verify Linux Electron terminal
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1
+          dpkg-deb -x dist/*.deb /tmp/sonac-linux-smoke
+          xvfb-run -a node_modules/.bin/electron --no-sandbox scripts/linux-terminal-smoke.cjs /tmp/sonac-linux-smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-linux
+          path: |
+            dist/*.deb
+            dist/latest-linux-x64.json
+      - name: Remove release credentials
+        if: always()
+        run: rm -f .sonac-update-key.pem firebase-config.cjs
   build:
-    needs: windows-check
+    needs: [windows-check, linux]
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -51,20 +94,7 @@ jobs:
           UPDATE_KEY: ${{ secrets.SONAC_UPDATE_KEY }}
           FIREBASE_CONFIG: ${{ secrets.SONAC_FIREBASE_CONFIG }}
         run: |
-          node - <<'JS'
-          const fs=require('node:fs'),crypto=require('node:crypto');
-          if(!process.env.UPDATE_KEY || !process.env.FIREBASE_CONFIG)throw Error('Release secrets are missing.');
-          const key=crypto.createPrivateKey(process.env.UPDATE_KEY);
-          const expected=crypto.createPublicKey(fs.readFileSync('.github/update-public-key.pem'));
-          if(!crypto.createPublicKey(key).export({format:'der',type:'spki'}).equals(expected.export({format:'der',type:'spki'})))throw Error('Update signing key does not match existing installations.');
-          fs.writeFileSync('.sonac-update-key.pem',process.env.UPDATE_KEY,{mode:0o600});
-          fs.writeFileSync('firebase-config.cjs',process.env.FIREBASE_CONFIG,{mode:0o600});
-          const p=require('./package.json');
-          const exec=require('node:child_process').execFileSync;
-          const revision=ref=>exec('git',['rev-parse',ref],{encoding:'utf8'}).trim();
-          if(revision('HEAD')!==revision('a'+p.releaseVersion))throw Error('Checkout is not the exact release tag.');
-          if(process.env.GITHUB_REF_TYPE==='tag' && process.env.GITHUB_REF_NAME!=='a'+p.releaseVersion)throw Error('Release tag/version mismatch.');
-          JS
+          node scripts/restore-release-secrets.cjs
       - name: Install MSI tools
         run: brew install msitools
       - name: Build Apple Silicon DMG and Windows x64 MSI
@@ -73,10 +103,14 @@ jobs:
           npm run build
       - name: Verify signatures, hashes and installer versions
         run: node scripts/verify-release.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-linux
+          path: dist
       - name: Publish release with patch notes
         run: |
           tag="a$(node -p "require('./package.json').releaseVersion")"
-          gh release create "$tag" --verify-tag --title "$tag" --notes-file "docs/releases/$tag.md" dist/*.dmg dist/*.msi dist/latest-*.json
+          gh release create "$tag" --verify-tag --title "$tag" --notes-file "docs/releases/$tag.md" dist/*.dmg dist/*.msi dist/*.deb dist/latest-*.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -84,6 +118,7 @@ jobs:
           path: |
             dist/*.dmg
             dist/*.msi
+            dist/*.deb
             dist/latest-*.json
       - name: Remove release credentials
         if: always()

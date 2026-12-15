@@ -23,6 +23,7 @@ const files = {
   'app.js': 'text/javascript; charset=utf-8',
   'workspace/workspace-ui.js': 'text/javascript; charset=utf-8',
   'shared/notice-dock.js': 'text/javascript; charset=utf-8',
+  'shared/ui-feedback.js': 'text/javascript; charset=utf-8',
   'shared/home-layout.js': 'text/javascript; charset=utf-8',
   'shared/icons.js': 'text/javascript; charset=utf-8',
   'media/preview-ui.mjs': 'text/javascript; charset=utf-8',
@@ -277,12 +278,12 @@ async function* fileBytes(job, start, end, signal) {
 
 async function serve(request, hostname = 'app') {
   const url = new URL(request.url);
-  const terminal = new Set(['/terminal/terminal.html', '/terminal/terminal-ui.mjs', '/styles/style.css', '/shared/theme.js', '/vendor/xterm.css',
+  const terminal = new Set(['/terminal/terminal.html', '/terminal/terminal-ui.mjs', '/styles/style.css', '/shared/theme.js', '/shared/ui-feedback.js', '/vendor/xterm.css',
     '/vendor/xterm.mjs', '/vendor/fit.mjs']);
-  const prompt = new Set(['/dialogs/prompt.html', '/dialogs/prompt.js', '/styles/style.css', '/shared/theme.js']);
+  const prompt = new Set(['/dialogs/prompt.html', '/dialogs/prompt.js', '/styles/style.css', '/shared/theme.js', '/shared/ui-feedback.js']);
   const allowed = hostname === 'terminal' ? terminal.has(url.pathname) || url.pathname === '/shared/icons.js' :
     hostname === 'prompt' ? prompt.has(url.pathname) || url.pathname === '/shared/icons.js' :
-      ['/styles/style.css','/shared/theme.js'].includes(url.pathname) || (!terminal.has(url.pathname) && !prompt.has(url.pathname));
+      ['/styles/style.css','/shared/theme.js', '/shared/ui-feedback.js'].includes(url.pathname) || (!terminal.has(url.pathname) && !prompt.has(url.pathname));
   if (url.protocol !== 'sonac:' || url.host !== hostname || !['GET', 'HEAD'].includes(request.method) || !allowed) {
     return new Response(null, { status: 404 });
   }

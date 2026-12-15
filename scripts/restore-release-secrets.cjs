@@ -1,0 +1,13 @@
+'use strict';
+const fs=require('node:fs'),crypto=require('node:crypto');
+if(!process.env.UPDATE_KEY || !process.env.FIREBASE_CONFIG)throw Error('Release secrets are missing.');
+const key=crypto.createPrivateKey(process.env.UPDATE_KEY);
+const expected=crypto.createPublicKey(fs.readFileSync('.github/update-public-key.pem'));
+if(!crypto.createPublicKey(key).export({format:'der',type:'spki'}).equals(expected.export({format:'der',type:'spki'})))throw Error('Update signing key does not match existing installations.');
+fs.writeFileSync('.sonac-update-key.pem',process.env.UPDATE_KEY,{mode:0o600});
+fs.writeFileSync('firebase-config.cjs',process.env.FIREBASE_CONFIG,{mode:0o600});
+const p=require('../package.json');
+const exec=require('node:child_process').execFileSync;
+const revision=ref=>exec('git',['rev-parse',ref],{encoding:'utf8'}).trim();
+if(revision('HEAD')!==revision('a'+p.releaseVersion))throw Error('Checkout is not the exact release tag.');
+if(process.env.GITHUB_REF_TYPE==='tag' && process.env.GITHUB_REF_NAME!=='a'+p.releaseVersion)throw Error('Release tag/version mismatch.');

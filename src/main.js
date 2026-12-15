@@ -28,6 +28,7 @@ const updateResume = require('./server/update-resume');
 const { confirmOperation, skipExtractionConfirmation } = require('./nas/file-confirmations');
 const { normalizeSelection, savedFeatures, modeForFeatures } = require('./app/usage-features');
 const terminalBackup = require('./terminal/terminal-command-backup');
+const syncConflicts = require('./sync/sync-conflicts');
 const { uploadPlan } = require('./nas/upload-plan');
 const { manifestName } = require('./nas/nas-integrity');
 const github = require('./github/github');
@@ -270,6 +271,7 @@ function status() {
     lightMode: db?.lightMode === true,
     trayVisible: !!tray,
     skipFileConfirmations: db?.skipFileConfirmations === true,
+    syncConflictPolicy: syncConflicts.policy(db?.syncConflictPolicy),
     extractInPlace: db?.extractInPlace === true,
     skipExtractConfirmation: skipExtractionConfirmation(db),
     settings: current ? { ...settings, remoteWrites: current.remoteWrites } : null,
@@ -417,11 +419,11 @@ function setLaunchAtLogin(enabled) {
 }
 
 async function setPreference(name, enabled) {
-  if (typeof enabled !== 'boolean') throw new Error('설정 값을 확인하세요.');
+  if (name === 'syncConflictPolicy' ? !['ask', 'keep', 'replace'].includes(enabled) : typeof enabled !== 'boolean') throw new Error('설정 값을 확인하세요.');
   const automatic = name === 'automaticSync';
   const settings = automatic ? workspace(needConnection()) : db;
   const keys = { trayVisible: 'hideMenuBarIcon', launchAtLogin: 'launchAtLogin', lightMode: 'lightMode',
-    skipFileConfirmations: 'skipFileConfirmations', extractInPlace: 'extractInPlace',
+    syncConflictPolicy: 'syncConflictPolicy', skipFileConfirmations: 'skipFileConfirmations', extractInPlace: 'extractInPlace',
     skipExtractConfirmation: 'extractPromptPreference' };
   if (!automatic && (typeof name !== 'string' || !Object.hasOwn(keys, name))) throw new Error('설정을 찾을 수 없습니다.');
   const key = automatic ? 'automatic' : keys[name];
@@ -664,6 +666,30 @@ async function confirmChange(connection, details) {
   return accepted;
 }
 
+function syncConflictDecision(connection, interactive) {
+  const decide = row => syncConflicts.decideConflict(row, {
+    preference: () => db.syncConflictPolicy, interactive, signal: connection.abort.signal,
+    remember: value => setPreference('syncConflictPolicy', value),
+    ask: row => {
+      const format = value => Number.isFinite(value) ? new Date(value).toLocaleString('ko-KR') : '확인 불가';
+      return showPrompt({
+        title: 'PC 파일을 유지할까요?',
+        message: row.remoteModified == null ? '서버 파일과 PC 파일의 최신 여부를 비교할 수 없습니다.' : '서버 파일이 PC 파일보다 최신이 아닙니다.',
+        detail: row.name + '\nPC 수정 시각 · ' + format(row.localModified) + '\n서버 수정 시각 · ' + format(row.remoteModified) +
+          '\n서버 파일로 교체하면 PC의 수정 내용이 덮어써집니다.',
+        rememberChoice: true, rememberLabel: '앞으로 이 선택으로 고정하기 · 설정에서 변경 가능',
+        choices: [{ value: 'replace', label: '서버 파일로 교체', style: 'danger' }, { value: 'keep', label: 'PC 파일 유지' }]
+      });
+    }
+  });
+  decide.inspect = row => {
+    const newer = Number.isFinite(row.remoteModified) && row.remoteModified > row.localModified + 1000;
+    const policy = syncConflicts.policy(db.syncConflictPolicy);
+    return newer || policy === 'replace' || interactive && policy === 'ask';
+  };
+  return decide;
+}
+
 async function logout({ forget = false, pauseAutoLogin = false } = {}) {
   const connection = current;
   if (!connection) return;
@@ -757,6 +783,9 @@ function runSync(manual = false, notify) {
           return scanMissing(store, settings, signal, file);
         });
         if (current !== connection) return null;
+        // An explicit replacement preference also applies when no new files
+        // are missing. The transfer still compares bytes before replacing.
+        if (db.syncConflictPolicy === 'replace') scan.pending = true;
         if (!scan.pending || !settings.automatic) counts = scan;
         else {
           connection.sync = scan;
@@ -769,7 +798,7 @@ function runSync(manual = false, notify) {
         counts = await operate(connection, (store, signal) => {
           files.length = 0;
           fileCount = 0;
-          return pullFiles(store, settings, { signal, progress: notify?.progress ?? (() => {}), transfer: notify?.transfer, file, layout(value) { settings.layout = value; } });
+          return pullFiles(store, settings, { signal, decide: syncConflictDecision(connection, manual), progress: notify?.progress ?? (() => {}), transfer: notify?.transfer, file, layout(value) { settings.layout = value; } });
         });
       }
       if (current !== connection) return null;
@@ -858,7 +887,7 @@ async function githubToken(connection, account) {
   return unseal(safeStorage, account.token, githubBinding(connection, account.login));
 }
 
-function runArea(connection, area, notify) {
+function runArea(connection, area, notify, interactive = false) {
   if (areaJobs.has(area.id)) return areaJobs.get(area.id);
   const job = syncInFolder(area.local, async () => {
     const signal = connection.abort.signal;
@@ -874,7 +903,7 @@ function runArea(connection, area, notify) {
           files = [];
           fileCount = 0;
           return pullFiles(store, area, {
-            signal: activeSignal, progress: notify?.progress ?? (() => {}), transfer: notify?.transfer, file(name) {
+            signal: activeSignal, decide: syncConflictDecision(connection, interactive), progress: notify?.progress ?? (() => {}), transfer: notify?.transfer, file(name) {
               fileCount++;
               if (files.length < 300) files.push(name);
             }
@@ -882,7 +911,7 @@ function runArea(connection, area, notify) {
         });
       } else {
         const token = await githubToken(connection, githubAccount(connection, area.repository));
-        result = await syncExternal(area, root, { signal, token, ...notify });
+        result = await syncExternal(area, root, { signal, token, ...notify, decide: syncConflictDecision(connection, interactive) });
         files = result.files.slice(0, 300);
         fileCount = result.files.length;
       }
@@ -2467,14 +2496,14 @@ function registerHandlers() {
     if (area.source === 'github') {
       const confirmed = await confirmChange(connection, {
         fileOperation: true, title: 'GitHub 최신 파일 적용', message: area.repository + '의 최신 커밋 파일을 적용할까요?',
-        detail: area.local + '\n경로가 같은 파일의 로컬 수정 내용은 덮어씁니다.',
+        detail: area.local + '\n내용이 다른 기존 PC 파일은 동기화 충돌 설정에 따라 확인합니다.',
         action: '최신 파일 적용'
       });
       if (!confirmed) return;
       connection.abort.signal.throwIfAborted();
       if (areaById(connection, id) !== area) throw new Error('설정이 변경되었습니다. 다시 시도하세요.');
     }
-    await runArea(connection, area);
+    await runArea(connection, area, undefined, true);
   });
   bind('list', folder => {
     const location = remotePath(folder);
@@ -2550,7 +2579,7 @@ function registerHandlers() {
       const projects = areas.filter(area => area.source === 'github');
       if (projects.length && !await confirmChange(connection, {
         fileOperation: true, title: '모든 항목 동기화',
-        message: '등록된 항목을 동기화할까요? GitHub의 최신 파일이 같은 경로의 로컬 파일을 덮어씁니다.',
+        message: '등록된 항목을 동기화할까요? 내용이 다른 기존 PC 파일은 동기화 충돌 설정에 따라 확인합니다.',
         detail: projects.map(area => area.name + ' · ' + area.repository).join('\n'),
         action: '모두 동기화'
       })) return;
@@ -2596,7 +2625,7 @@ function registerHandlers() {
       for (const area of areas) {
         signal.throwIfAborted();
         if (!settings.areas.includes(area)) throw changed();
-        await runArea(connection, area, begin(area.name));
+        await runArea(connection, area, begin(area.name), true);
         finish(area.name, area.last);
       }
       return results;
@@ -2987,10 +3016,11 @@ function registerHandlers() {
       return tags;
     } finally { controller.abort(); }
   });
-  bind('mediaPlay', async (id, kind, folder, item, audioSlot, coverPath) => {
+  bind('mediaPlay', async (id, kind, folder, item, audioSlot, coverPath, source = 'remote') => {
     if (typeof id !== 'string' || !/^[\da-f-]{36}$/iu.test(id) || !['audio', 'video'].includes(kind)) {
       throw new Error('재생할 파일을 선택하세요.');
     }
+    if (!['local', 'remote'].includes(source) || kind === 'audio' && source !== 'remote') throw new Error('재생 파일 위치를 확인하세요.');
     if (kind === 'audio' && ![0, 1].includes(audioSlot)) throw new Error('음악 재생 위치를 확인하세요.');
     const slot = kind === 'audio' ? 'audio-' + audioSlot : kind;
     const connection = needConnection();
@@ -3000,10 +3030,11 @@ function registerHandlers() {
     requests.set(slot, job);
     const signal = AbortSignal.any([connection.abort.signal, job.controller.signal]);
     try {
-      const { entries: [entry] } = await selectedEntries(connection, 'remote', folder, [item]);
+      const { entries: [entry], directory, root } = await selectedEntries(connection, source, folder, [item]);
+      if (directory && !await guardedFolder(root, directory)) throw new Error('저장 폴더를 찾을 수 없습니다.');
       signal.throwIfAborted();
       return await createPreview(id, entry, {
-        player: kind, slot, signal,
+        player: kind, slot, signal, filename: directory ? path.join(directory, entry.name) : undefined,
         metadata: kind === 'audio' ? async filename => {
           const tags = await musicTags(filename);
           signal.throwIfAborted();
@@ -3018,7 +3049,7 @@ function registerHandlers() {
           }
           return tags;
         } : undefined,
-        download: abort => operate(connection, (store, sessionSignal) =>
+        download: directory ? undefined : abort => operate(connection, (store, sessionSignal) =>
           store.download(entry.path, AbortSignal.any([abort, sessionSignal])))
       });
     } finally {
