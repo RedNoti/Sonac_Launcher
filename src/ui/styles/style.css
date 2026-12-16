@@ -137,37 +137,37 @@
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #eef1f5;
-  --panel: #f5f7fa;
-  --card: #f6f8fb;
-  --recessed: #e7ecf3;
-  --overlay: #e1e7f0;
-  --card-alt: #e9eef5;
-  --hover-surface: #dce5f1;
-  --text: #273348;
-  --text-soft: #4d5d75;
-  --muted: #59677b;
-  --disabled: #78869a;
-  --line: #d3dbe7;
-  --border: #bdc9d9;
-  --tonal: #dfe6ef;
-  --tonal-hover: #d3ddea;
-  --tonal-pressed: #c5d1e2;
-  --focus: #3169c7;
-  --danger: #f0dce1;
-  --error: #a73749;
-  --good: #16734b;
-  --warning: #805b12;
-  --icon-ink: #49698f;
-  --shadow: #263d6318;
-  --shadow-strong: #263d632b;
-  --control-overlay: #263d630c;
-  --drop-overlay: #eef1f5ed;
-  --selection: #d9e6fa;
-  --good-surface: #dbece3;
-  --media-accent: #3169c7;
-  --media-glow: #3169c729;
-  --media-glow-strong: #3169c766;
+  --bg: #dde1e8;
+  --panel: #e4e8ee;
+  --card: #e6e9ef;
+  --recessed: #d2d8e2;
+  --overlay: #eaedf2;
+  --card-alt: #dbe0e9;
+  --hover-surface: #cbd4e2;
+  --text: #202b3d;
+  --text-soft: #3b495f;
+  --muted: #455266;
+  --disabled: #69768a;
+  --line: #c5cdda;
+  --border: #a7b3c6;
+  --tonal: #ced6e2;
+  --tonal-hover: #c1cbdb;
+  --tonal-pressed: #b3bfd3;
+  --focus: #2a59ae;
+  --danger: #e6c9cf;
+  --error: #8f2637;
+  --good: #0e5737;
+  --warning: #654607;
+  --icon-ink: #3b5a82;
+  --shadow: #1f304d1c;
+  --shadow-strong: #1f304d33;
+  --control-overlay: #1f304d0f;
+  --drop-overlay: #dde1e8ed;
+  --selection: #c3d4ee;
+  --good-surface: #c8ddd2;
+  --media-accent: #2a59ae;
+  --media-glow: #2a59ae29;
+  --media-glow-strong: #2a59ae66;
 }
 
 * { box-sizing: border-box; }
@@ -1527,6 +1527,24 @@ body[data-platform="win32"] #home {
 .video-subtitle-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
 .video-subtitle-controls label { flex: 1 1 220px; min-width: 0; }
 .video-subtitle-controls select { width: 100%; }
+.video-subtitle-controls label { position: relative; }
+.video-subtitle-controls select {
+  appearance: none;
+  padding-inline-end: 44px;
+  text-overflow: ellipsis;
+}
+.video-subtitle-controls label::after {
+  content: '';
+  position: absolute;
+  right: 19px;
+  bottom: 21px;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
 @media (max-width: 900px) {
   #home, body[data-platform="win32"] #home { --home-tile-size: clamp(92px, 13vw, 116px); --home-label-size: 14px; padding: 32px 20px 44px; }
   #home .groups { gap: 26px; }
@@ -2358,14 +2376,318 @@ tr.file-drop-target > td { background: var(--selection); }
 }
 
 /* Shared navigation uses the mail header's size and chevron. */
-.sonac-back, #music-back.sonac-back, #terminal-home.sonac-back {
+.sonac-back, .explorer-nav button.sonac-back,
+.server-dashboard .work-actions button.sonac-back,
+#music-back.sonac-back, #terminal-home.sonac-back {
+  /* Keep sidebar/action-row spacing from overriding icon-only navigation. */
   display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px;
-  flex: none; padding: 0; border-radius: 15px; background: var(--tonal);
+  flex: none; gap: 0; padding: 0; border-radius: 15px; background: var(--tonal);
 }
-.sonac-back .ui-icon, #music-back.sonac-back .ui-icon { width: 20px; height: 20px; rotate: 90deg; }
+.sonac-back .ui-icon, #music-back.sonac-back .ui-icon { display: block; width: 20px; height: 20px; rotate: 90deg; }
 [data-loading-ui] { font-size: 0 !important; min-height: 24px; }
 [data-loading-ui]::before { content: ''; display: inline-block; width: 18px; height: 18px;
   border: 2px solid var(--line); border-top-color: var(--focus); border-radius: 50%;
   animation: signin-spin .85s linear infinite; vertical-align: middle; }
 [data-loading-ui] > * { display: none !important; }
 @media (prefers-reduced-motion: reduce) { [data-loading-ui]::before { animation-duration: 2s; } }
+
+/* Light palette and mobile layouts adapted from the supplied design guide. */
+:root[data-theme="light"] button.danger { --button-hover:#dfbbc3; --button-pressed:#d5abb5; }
+:root[data-theme="light"] .usage-options label:has(input:checked) { background:var(--selection); border-color:var(--focus); box-shadow:0 0 0 1px var(--focus); }
+:root[data-theme="light"] .file-card.selected { background:var(--selection); }
+:root[data-theme="light"] #home .header-actions .account-button { --button-fill:var(--tonal);--button-hover:var(--tonal-hover);--button-pressed:var(--tonal-pressed);color:#3c5777; }
+:root[data-theme="light"] #home .header-actions .account-button.primary { --button-fill:var(--blue);color:#fff; }
+:root[data-theme="light"] #home #sync-indicator { background:var(--tonal);color:#3c5777; }
+:root[data-theme="light"] .tile .sync-folder { background:#bccde6;color:#345a88; }
+:root[data-theme="light"] .folder-preview > span { background:#a3bbdc;color:#2d4f7a; }
+:root[data-theme="light"] .nas-profiles .tile[aria-pressed="false"] .icon { background:#c3d2e8;color:#385f90;border-color:#a5bad9; }
+:root[data-theme="light"] .nas-profiles .tile[aria-pressed="false"] .icon.add { background:#d1dae6;color:#466690; }
+:root[data-theme="light"] dialog::backdrop { background:#1b263952; }
+:root[data-theme="light"] .terminal-commands::backdrop { background:#1b26393d; }
+:root[data-theme="light"] .ai-compose:focus-within { border-color:var(--focus); box-shadow:0 0 0 4px #2a59ae1f; }
+:root[data-theme="light"] :is(#server-monitor-target input, #usage-account-slot input, #usage-address-slot input):focus { border-color:var(--focus); box-shadow:0 0 0 3px #2a59ae24; }
+:root[data-theme="light"] .mail-search:focus-within { box-shadow:0 0 0 3px #2a59ae1f; }
+:root[data-theme="light"] .mail-row.selected { background:#2a59ae21; }
+:root[data-theme="light"] .server-project-card:focus-visible { outline-color:var(--focus); }
+:root[data-theme="light"] .dot.active { background:var(--blue); }
+:root[data-theme="light"] .dot.warn { background:#a85512; }
+:root[data-theme="light"] .server-update-steps li[aria-current]::before { background:var(--blue); }
+:root[data-theme="light"] .usage-progress .completed { background:#6f8fbf; }
+:root[data-theme="light"] .usage-demo-notice { box-shadow:0 12px 30px -10px var(--shadow-strong); }
+:root[data-theme="light"] .nas-admin-tabs [data-nas-admin="resources"] .ui-icon { color:#14666c; }
+:root[data-theme="light"] .nas-admin-tabs [data-nas-admin="logs"] .ui-icon { color:#4a55a6; }
+:root[data-theme="light"] .nas-admin-tabs [data-nas-admin="storage"] .ui-icon { color:#8c5521; }
+:root[data-theme="light"] .music-page :is(.music-folder-row, .music-track).current { background:#7a52ba21; }
+:root[data-theme="light"] #settings-appearance { --tt-track:#d5dce7; --tt-border:#b7c2d3; --tt-knob:#f1e8d8; }
+:root[data-theme="light"] .mail-unread-badge { background:#c2363f; }
+
+/* =====================================================================
+   SONAC LAUNCHER 모바일 레이어
+   활성화 조건: <html data-device="iphone"> 또는 <html data-device="galaxy">
+   데스크톱에는 어떤 규칙도 적용되지 않습니다.
+   ===================================================================== */
+html[data-device] {
+  --m-safe-top: env(safe-area-inset-top, 0px);
+  --m-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --m-tab-h: 62px;
+  --m-tab-gap: max(10px, var(--m-safe-bottom));
+  --m-bottom: 0px;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-device][data-m-tabs] { --m-bottom: calc(var(--m-tab-h) + var(--m-tab-gap) + 6px); }
+html[data-device="iphone"] { --cam-w: 126px; --cam-h: 37px; --cam-top: 11px; }
+html[data-device="galaxy"] { --cam-w: 14px;  --cam-h: 14px; --cam-top: 11px; }
+
+html[data-device] body, html[data-device] body[data-platform] {
+  min-width: 0; overflow-x: hidden;
+  padding-top: var(--m-safe-top);
+  /* 기존 페이지들이 100dvh - --titlebar-height 로 높이를 잡기 때문에 탭바 높이까지 포함 */
+  --titlebar-height: calc(var(--m-safe-top) + var(--m-bottom));
+}
+html[data-device] body::before, html[data-device] body[data-platform]::before {
+  content: ""; position: fixed; inset: 0 0 auto; height: var(--m-safe-top);
+  background: var(--bg); z-index: 2; pointer-events: none;
+}
+html[data-device] .signin-version { display: none !important; }
+html[data-device] :is(input:not([type="checkbox"]):not([type="range"]), select, textarea) { font-size: 16px; } /* iOS 자동 확대 방지 */
+
+/* ---------- 하단 메뉴 ---------- */
+#m-tabbar { display: none; }
+html[data-device][data-m-tabs] #m-tabbar {
+  display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
+  position: fixed; z-index: 40; left: 12px; right: 12px; bottom: var(--m-tab-gap);
+  max-width: 520px; margin-inline: auto; height: var(--m-tab-h); padding: 0 6px;
+  border-radius: 26px; border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4); backdrop-filter: blur(22px) saturate(1.4);
+  box-shadow: 0 14px 34px -12px var(--shadow-strong);
+  view-transition-name: m-tabbar;
+  transition: translate .35s var(--page-easing), opacity .25s;
+}
+html[data-device][data-m-keyboard] #m-tabbar { translate: 0 140%; opacity: 0; pointer-events: none; }
+#m-tabbar button {
+  --button-fill: transparent; --button-hover: transparent; --button-pressed: transparent;
+  position: relative; display: grid; justify-items: center; align-content: center; gap: 3px;
+  min-width: 0; min-height: 50px; padding: 0; border-radius: 19px;
+  color: var(--muted); font-size: 10.5px; font-weight: 600;
+  transition: color .2s, background-color .25s, scale .3s var(--tile-spring);
+}
+#m-tabbar button:active { scale: .9; }
+#m-tabbar button .ui-icon { width: 23px; height: 23px; stroke: currentColor; }
+#m-tabbar button[aria-current="page"] { color: var(--focus); background: var(--selection); }
+#m-tabbar .m-sync-orb {
+  display: grid; place-items: center; width: 40px; height: 32px; border-radius: 16px;
+  background: var(--blue); color: #fff; position: relative;
+}
+#m-tabbar .m-sync-orb .ui-icon { width: 20px; height: 20px; }
+#m-tabbar [data-m-tab="sync"][data-running] .m-sync-orb .ui-icon { animation: signin-spin 1s linear infinite; }
+#m-tabbar [data-m-tab="sync"]:disabled { opacity: 1; }
+#m-tabbar .m-dot {
+  position: absolute; top: -2px; right: -2px; width: 10px; height: 10px; border-radius: 50%;
+  background: #4cc38a; box-shadow: 0 0 0 2.5px var(--panel);
+}
+#m-tabbar [data-m-tab="sync"][data-tone="error"] .m-dot { background: #e5646b; }
+#m-tabbar [data-m-tab="sync"][data-running] .m-dot { background: #e8b24a; }
+#m-tabbar button[hidden] { display: none !important; }
+
+/* 하단 메뉴로 옮긴 상단 버튼들 */
+html[data-device][data-m-tabs] :is(#sync-indicator, #sync-now, #edit-button, #account-button,
+  #music-back, #video-back, #github-home, #browser-home, #ai-back, #server-home-back, #server-settings) { display: none !important; }
+html[data-device][data-m-tabs] body:not([data-m-mail-solo]) #mail-back { display: none !important; }
+
+/* ---------- 상단 알림: 카메라 / 다이나믹 아일랜드 ---------- */
+html[data-device] #notice-dock { top: var(--cam-top); bottom: auto; z-index: 60; }
+html[data-device] #notice-dock .now-notice {
+  --text: #f4f6fa; --text-soft: #c8d1e0; --muted: #a2acbd; --overlay: #050608; --border: #343b48; --line: #262c37;
+  --tonal: #1d222c; --tonal-hover: #272e3b; --tonal-pressed: #161a22; --panel: #101319; --card: #11151c;
+  --focus: #8ab4ff; --good: #4cc38a; --warning: #e8b24a; --error: #ffb2ab; --control-overlay: #ffffff14;
+  --danger: #3a2024; --media-accent: #38c8ff; --media-glow: #38c8ff40; --media-glow-strong: #38c8ffb3;
+  color-scheme: dark; color: var(--text); background: #050608;
+  --notice-width: calc(100vw - 22px); --notice-expanded-width: calc(100vw - 16px);
+  top: 0; bottom: auto; box-sizing: content-box;
+  flex-direction: column-reverse; justify-content: flex-end;
+  transform-origin: 50% 0;
+  box-shadow: 0 16px 38px -10px #000a, inset 0 0 0 1px #ffffff0d;
+  max-width: 430px;
+  transition: top .6s cubic-bezier(.34,1.25,.64,1), transform .5s var(--tile-spring), opacity .18s,
+    width .6s cubic-bezier(.34,1.22,.64,1), height .6s cubic-bezier(.34,1.25,.64,1),
+    padding .55s var(--page-easing), border-radius .5s var(--page-easing);
+}
+html[data-device] #notice-dock .now-notice :is(.now-row, .now-detail) {
+  width: var(--notice-width); max-width: 430px; box-sizing: border-box;
+}
+html[data-device] #notice-dock .now-notice .now-detail { transform: translateY(-14px); }
+html[data-device] #notice-dock .now-notice .now-detail:not(.music-now-detail) { max-height: min(420px, calc(100dvh - 230px)); }
+html[data-device] #notice-dock .now-notice .music-now-detail { max-height: calc(100dvh - var(--m-safe-top) - 40px); }
+html[data-device] #notice-dock .now-notice .music-now-art { width: min(100%, max(160px, calc(100dvh - var(--m-safe-top) - 330px))); }
+html[data-device] #notice-dock .now-notice[data-details-open] .now-detail { transform: none; }
+html[data-device] #notice-dock .now-chevron { rotate: 225deg; }
+html[data-device] #notice-dock .now-notice[data-details-open] .now-chevron { rotate: 45deg; }
+
+/* 1) 숨김: 카메라와 완전히 같은 크기 → 하드웨어에 묻혀 있음 */
+html[data-device] #notice-dock .now-notice:not([data-expanded]) {
+  width: var(--cam-w); height: var(--cam-h) !important; padding: 0; border-radius: 999px;
+}
+html[data-device] #notice-dock .now-notice:not([data-visible]) { opacity: 0; transform: translateX(-50%) scale(1); }
+
+/* 2) 아이폰 — 아일랜드가 살짝 부풀었다가 아래로 늘어남 */
+html[data-device="iphone"] #notice-dock .now-notice[data-visible]:not([data-expanded]) {
+  width: calc(var(--cam-w) + 34px); height: calc(var(--cam-h) + 8px) !important;
+}
+html[data-device="iphone"] #notice-dock .now-notice[data-expanded] {
+  padding-top: calc(var(--cam-h) - 4px); border-radius: 38px;
+}
+html[data-device="iphone"] #notice-dock .now-notice[data-details-open] { border-radius: 44px; }
+
+/* 3) 갤럭시 — 펀치홀에서 방울이 맺혀 떨어진 뒤 캡슐로 펼쳐짐 */
+html[data-device="galaxy"] #notice-dock .now-notice[data-visible]:not([data-expanded]) {
+  width: 42px; height: 42px !important; top: 18px;
+}
+html[data-device="galaxy"] #notice-dock .now-notice[data-expanded] {
+  top: calc(var(--m-safe-top) - var(--cam-top) + 2px); border-radius: 30px;
+}
+html[data-device="galaxy"] #notice-dock .now-notice[data-details-open] { border-radius: 32px; }
+
+/* 쌓인 알림: 뒤쪽 알림은 아래로 살짝 보임 */
+html[data-device] #notice-dock .now-notice[data-stack-position="back"] { --notice-y: 21px; --notice-scale: .93; }
+html[data-device] #notice-dock .now-notice[data-stack-position="back"] > * { opacity: 0 !important; }
+
+html[data-device] .toast { bottom: calc(var(--m-bottom) + max(16px, var(--m-safe-bottom))); width: max-content; max-width: calc(100vw - 32px); }
+html[data-device] .update-bar { top: calc(var(--m-safe-top) + 6px); bottom: auto; }
+
+/* ---------- 홈: 4열 앱 그리드 ---------- */
+html[data-device] #home, html[data-device] body[data-platform] #home {
+  --home-tile-size: calc((100vw - 40px - 3 * 16px) / 4) !important; --home-gap: 16px; --home-label-size: 11.5px;
+  padding: 14px 20px 28px;
+}
+html[data-device] #home .page-header { margin-bottom: 20px; min-height: 44px; }
+html[data-device] #home .home-brand { font-size: 25px; }
+html[data-device] #home .groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+html[data-device] #home .panel { max-width: none; padding-top: 14px; }
+html[data-device] #home .panel h2 { margin-bottom: 12px; font-size: 11.5px; }
+html[data-device] #home .groups .tiles { gap: 16px; }
+html[data-device] #home .groups .tile { gap: 7px; }
+html[data-device] #home .tile-label { white-space: normal; word-break: keep-all; line-height: 1.3; text-align: center; }
+html[data-device] #home .sync-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 16px; }
+html[data-device] #home .sync-grid .tile { width: auto; min-width: 0; gap: 7px; }
+html[data-device] #home .sync-grid .tile .icon { width: 100%; height: auto; aspect-ratio: 1; }
+html[data-device] #home #home-sync { margin-top: 26px; }
+html[data-device] #home #home-sync h2 { font-size: 17px; }
+
+/* ---------- 로그인 · 시작 ---------- */
+html[data-device] #signin { padding: 64px 22px 40px; min-height: calc(100dvh - var(--m-safe-top)); }
+html[data-device] .login-card h2, html[data-device] .signin-service-status h2 { font-size: 26px; }
+html[data-device] .usage-setup { padding: 16px; }
+
+/* ---------- 파일 ---------- */
+html[data-device] .explorer { border-top: 0; --explorer-padding: 16px; }
+html[data-device] .explorer-header { padding-top: 16px; }
+html[data-device] .explorer-header h1 { font-size: 24px; }
+html[data-device] .explorer .file-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 8px; }
+html[data-device] .selection-bar { overflow-x: auto; scrollbar-width: none; }
+
+/* ---------- NAS 관리: 바텀 시트 ---------- */
+html[data-device] .nas-admin-dialog {
+  width: 100vw; max-width: none; height: calc(100dvh - var(--m-safe-top) - 8px);
+  margin: auto auto 0; border-radius: 28px 28px 0 0; border-bottom: 0;
+  padding: 16px 14px var(--m-safe-bottom);
+}
+html[data-device] .nas-admin-header { display: grid; grid-template-columns: minmax(0,1fr); }
+html[data-device] .nas-admin-actions { justify-content: flex-end; order: -1; }
+html[data-device] .nas-admin-tabs { flex-wrap: nowrap; }
+html[data-device] .nas-admin-tabs button { white-space: normal; min-width: 0; justify-content: center; }
+html[data-device] .nas-admin-tabs .ui-icon { display: none; }
+html[data-device] .nas-admin-log-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+html[data-device] .nas-admin-log-stats .nas-admin-stat { padding: 14px 10px; border-radius: 16px; }
+html[data-device] .nas-admin-log-stats .nas-admin-stat strong { font-size: 19px; }
+
+/* ---------- 영상 · 음악 ---------- */
+html[data-device] #video-page { padding: 16px 16px calc(var(--m-bottom) + 28px) !important; }
+html[data-device] .video-page-heading h1 { font-size: 24px; }
+html[data-device] .music-page { padding: 16px 20px calc(var(--m-bottom) + 28px); height: auto; min-height: calc(100dvh - var(--titlebar-height)); }
+html[data-device] .music-page-header h1 { font-size: 24px; }
+html[data-device] .music-page .music-art { width: min(72%, 290px); }
+
+/* ---------- 메일 ---------- */
+html[data-device] .mail-page { padding: 12px 12px 6px; gap: 10px; }
+html[data-device] .mail-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; min-height: 0; }
+html[data-device] body[data-m-mail-solo] .mail-top { grid-template-columns: auto auto minmax(0, 1fr); }
+html[data-device] .mail-top h1 { font-size: 20px; }
+html[data-device] #mail-account-button { justify-self: end; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+html[data-device] .mail-search { grid-column: 1 / -1; grid-row: 2; margin: 0; max-width: none; }
+html[data-device] .mail-body { flex-direction: column; gap: 10px; position: relative; }
+html[data-device] .mail-sidebar {
+  width: auto; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; border-radius: 0;
+  background: transparent; overflow-x: auto; flex: none;
+}
+html[data-device] .mail-sidebar h2, html[data-device] .mail-local-note { display: none; }
+html[data-device] #mail-folders { display: flex !important; flex-direction: row !important; gap: 6px; }
+html[data-device] #mail-folders button { width: auto; flex: none; min-height: 38px; padding: 0 13px; border-radius: 19px; gap: 8px; }
+html[data-device] #mail-compose-open {
+  position: fixed; right: 18px; bottom: calc(var(--m-bottom) + 14px); z-index: 4; width: auto;
+  min-height: 48px; padding: 0 18px; border-radius: 24px; box-shadow: 0 12px 26px -10px var(--shadow-strong);
+}
+html[data-device] .mail-list-panel { border-radius: 22px; }
+html[data-device] .mail-row {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-rows: auto auto;
+  height: auto; max-height: none; min-height: 66px; gap: 3px 9px; padding: 10px 12px;
+}
+html[data-device] .mail-row > :nth-child(1), html[data-device] .mail-row > :nth-child(2) { grid-row: 1 / span 2; align-self: center; }
+html[data-device] .mail-row .mail-open { display: contents; }
+html[data-device] .mail-from { grid-column: 3; grid-row: 1; width: auto; text-align: left; align-self: end; }
+html[data-device] .mail-subject { grid-column: 3 / span 2; grid-row: 2; text-align: left; align-self: start; font-size: 13px; }
+html[data-device] .mail-row time, html[data-device] .mail-row .mail-date { grid-column: 4; grid-row: 1; font-size: 11px; align-self: end; }
+html[data-device] .mail-compose {
+  left: 0; right: 0; bottom: 0; width: auto; max-height: calc(100dvh - var(--m-safe-top) - 8px);
+  border-radius: 28px 28px 0 0; padding: 18px 16px calc(var(--m-safe-bottom) + 18px); z-index: 45;
+}
+
+/* ---------- AI ---------- */
+html[data-device] .ai-home, html[data-device] .ai-home.ai-sidebar-closed { grid-template-columns: minmax(0, 1fr); position: relative; }
+html[data-device] .ai-home .ai-sidebar {
+  position: absolute; z-index: 6; inset: 0 auto 0 0; width: min(300px, 82vw);
+  background: var(--panel); box-shadow: 18px 0 40px -18px var(--shadow-strong);
+}
+html[data-device] .ai-home.ai-sidebar-closed .ai-sidebar { translate: -105% 0; box-shadow: none; }
+html[data-device] .ai-conversation { grid-column: 1; }
+
+/* ---------- GitHub · 터미널 ---------- */
+html[data-device] #github-page { padding: 16px 18px calc(var(--m-bottom) + 28px) !important; }
+html[data-device] .terminal-page {
+  padding: calc(var(--m-safe-top) + 16px) 16px calc(var(--m-bottom) + 24px) !important;
+}
+html[data-device] .terminal-header h1 { font-size: 24px; }
+html[data-device] #guide-terminal pre { font-size: 12.5px !important; white-space: pre-wrap; }
+html[data-device] #guide-terminal label { flex-wrap: wrap; gap: 8px; }
+html[data-device] #guide-terminal label input { margin-left: 0 !important; }
+html[data-device] .terminal-card { padding: 16px !important; }
+html[data-device] #guide-components { padding: calc(var(--m-safe-top) + 16px) 18px calc(var(--m-bottom) + 28px) !important; }
+html[data-device] #guide-components h1 { font-size: 24px; }
+
+/* ---------- 서버 업데이터 ---------- */
+html[data-device] .server-dashboard { padding: 16px 14px 10px; }
+html[data-device] .server-dashboard-header h1 { font-size: 24px; }
+
+/* ---------- 설정 ---------- */
+html[data-device] .settings-page { display: flex; flex-direction: column; border-top: 0; }
+html[data-device] .settings-sidebar {
+  flex: none; padding: 14px 12px 10px; border-right: 0; border-bottom: 1px solid var(--line);
+  background: var(--bg); overflow: visible;
+}
+html[data-device] .settings-sidebar h1 { margin: 0 6px 12px; font-size: 24px; }
+html[data-device][data-m-tabs] #settings-back { display: none !important; }
+html[data-device] #settings-nav { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+html[data-device] #settings-nav button { flex: none; width: auto; min-height: 38px; padding: 0 12px; border-radius: 19px; gap: 7px; font-size: 13px; }
+html[data-device] .settings-content { flex: 1; min-height: 0; padding: 18px 14px 24px; }
+html[data-device] .settings-section h2 { font-size: 20px; }
+html[data-device] .settings-section .sync-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 12px; }
+html[data-device] .settings-section .sync-grid .tile { width: auto; min-width: 0; }
+html[data-device] .settings-section .sync-grid .tile .icon { width: 100%; height: auto; aspect-ratio: 1; }
+
+/* ---------- 대화상자 공통 ---------- */
+html[data-device] dialog:not(.nas-admin-dialog) { max-width: calc(100vw - 24px); }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-device] #m-tabbar, html[data-device] #notice-dock .now-notice, html[data-device] #m-tabbar * { transition: none !important; animation: none !important; }
+}

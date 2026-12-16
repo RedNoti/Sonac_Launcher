@@ -12,7 +12,7 @@ test('light appearance persists without a NAS connection and updates the window 
   persist:async()=>{stored=JSON.parse(JSON.stringify(db));},installTray(){},publish(){},status:()=>({lightMode:db.lightMode===true}),scheduleSync(){},setLaunchAtLogin(){}});
  vm.runInContext(source.slice(source.indexOf('async function setPreference('),source.indexOf('function retryNetworkSoon(')),context);
  assert.equal((await context.setPreference('lightMode',true)).lightMode,true);
- assert.equal(stored.lightMode,true);assert.equal(nativeTheme.themeSource,'light');assert.equal(colors.at(-1),'#eef1f5');assert.equal(terminalColors.at(-1),'#eef1f5');assert.deepEqual(messages.at(-1),['launcher:appearance',true]);
+ assert.equal(stored.lightMode,true);assert.equal(nativeTheme.themeSource,'light');assert.equal(colors.at(-1),'#dde1e8');assert.equal(terminalColors.at(-1),'#dde1e8');assert.deepEqual(messages.at(-1),['launcher:appearance',true]);
  await context.setPreference('lightMode',false);assert.equal(stored.lightMode,false);assert.equal(nativeTheme.themeSource,'dark');
  context.persist=async()=>{throw Error('Disk full');};await assert.rejects(context.setPreference('lightMode',true),/Disk full/);assert.equal(db.lightMode,false);assert.equal(nativeTheme.themeSource,'dark');
  await assert.rejects(context.setPreference('lightMode','yes'),/설정 값/);

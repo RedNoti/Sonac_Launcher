@@ -67,7 +67,7 @@ function createNoticeDock(root, reducedMotion) {
     if (event.type === 'pointercancel' || !moved) return;
     suppressClickUntil = performance.now() + 150;
     if (!element.hasAttribute('data-details-open') && dy < -40) rotate();
-    else if (element.hasAttribute('data-details-open') && dy > 50) entries.get(element).collapse();
+    else if (element.hasAttribute('data-details-open') && (document.documentElement.dataset.device ? dy < -50 : dy > 50)) entries.get(element).collapse();
   };
   window.addEventListener('pointerup', endGesture);
   window.addEventListener('pointercancel', endGesture);

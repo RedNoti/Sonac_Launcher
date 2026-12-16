@@ -1,0 +1,22 @@
+/* Device hardware is simulated only in the design guide. */
+html[data-device="iphone"][data-device-preview] { --m-safe-top: 59px; --m-safe-bottom: 26px; }
+html[data-device="galaxy"][data-device-preview] { --m-safe-top: 38px; --m-safe-bottom: 16px; }
+/* ---------- 가이드 미리보기 전용: 가짜 상태바와 카메라 (실기기에서는 생성되지 않음) ---------- */
+#m-statusbar { display: none; }
+html[data-device][data-device-preview] #m-statusbar {
+  display: flex; position: fixed; z-index: 2147483000; inset: 0 0 auto; height: var(--m-safe-top);
+  justify-content: space-between; align-items: center; pointer-events: none;
+  color: var(--text); font: 600 13px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+html[data-device="iphone"][data-device-preview] #m-statusbar { padding: 4px 30px 0 38px; font-size: 15px; }
+html[data-device="galaxy"][data-device-preview] #m-statusbar { padding: 0 20px 2px; }
+#m-statusbar .m-cam {
+  position: absolute; left: 50%; top: var(--cam-top); width: var(--cam-w); height: var(--cam-h);
+  translate: -50% 0; border-radius: 999px; background: #000;
+}
+html[data-device="galaxy"] #m-statusbar .m-cam { box-shadow: inset 0 0 0 3px #000, inset 0 0 0 5px #1c2433; }
+#m-statusbar .m-batt { width: 23px; height: 11px; border: 1.5px solid currentColor; border-radius: 4px; padding: 1.5px; opacity: .85; }
+#m-statusbar .m-batt i { display: block; width: 72%; height: 100%; border-radius: 1.5px; background: currentColor; }
+html[data-device][data-device-preview] ::-webkit-scrollbar { display: none; }
+html[data-device="iphone"][data-device-preview]:has(#notice-dock .now-notice[data-visible][data-expanded]:not([data-stack-position="gone"])) #m-statusbar > span { opacity: 0; }
+#m-statusbar > span { transition: opacity .25s; }

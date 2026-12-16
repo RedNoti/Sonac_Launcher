@@ -33,7 +33,7 @@ let nextTabId = 1;
 
 function terminalTheme() {
   const light=document.documentElement.dataset.theme==='light';
-  return light?{background:'#e7ecf3',foreground:'#273348',cursor:'#3169c7',selectionBackground:'#2f66d833',black:'#273348',red:'#a73749',green:'#187950',yellow:'#8b6615',blue:'#2c64bd',magenta:'#88519c',cyan:'#237987',white:'#5c6a7e',brightBlack:'#78869a',brightRed:'#bb4054',brightGreen:'#20855d',brightYellow:'#9b711a',brightBlue:'#3970c9',brightMagenta:'#995daf',brightCyan:'#2b8794',brightWhite:'#273348'}:
+  return light?{background:'#d2d8e2',foreground:'#202b3d',cursor:'#2a59ae',selectionBackground:'#2f66d833',black:'#273348',red:'#a73749',green:'#187950',yellow:'#8b6615',blue:'#2c64bd',magenta:'#88519c',cyan:'#237987',white:'#5c6a7e',brightBlack:'#78869a',brightRed:'#bb4054',brightGreen:'#20855d',brightYellow:'#9b711a',brightBlue:'#3970c9',brightMagenta:'#995daf',brightCyan:'#2b8794',brightWhite:'#273348'}:
     {background:'#090b0f',foreground:'#f2f4f8',cursor:'#8ab4ff',selectionBackground:'#8ab4ff44'};
 }
 function applyAppearance(light) {

@@ -336,7 +336,7 @@ function showWindow() {
   }
   window = new BrowserWindow({
     width: 1280, height: 800, minWidth: 460, minHeight: 550, show: false,
-    backgroundColor: db?.lightMode ? '#eef1f5' : '#101115', title: productName, icon: windowsIcon&&!windowsIcon.isEmpty()?windowsIcon:iconPath, autoHideMenuBar: true,
+    backgroundColor: db?.lightMode ? '#dde1e8' : '#101115', title: productName, icon: windowsIcon&&!windowsIcon.isEmpty()?windowsIcon:iconPath, autoHideMenuBar: true,
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'app', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -444,9 +444,9 @@ async function setPreference(name, enabled) {
   installTray();
   if(name==='lightMode') {
     nativeTheme.themeSource=enabled?'light':'dark';
-    if(window&&!window.isDestroyed())window.setBackgroundColor(enabled?'#eef1f5':'#101115');
+    if(window&&!window.isDestroyed())window.setBackgroundColor(enabled?'#dde1e8':'#101115');
     if(terminalView&&!terminalView.webContents.isDestroyed()) {
-      terminalView.setBackgroundColor(enabled?'#eef1f5':'#0e0f12');
+      terminalView.setBackgroundColor(enabled?'#dde1e8':'#0e0f12');
       terminalView.webContents.send('launcher:appearance',enabled);
     }
   }
@@ -3128,7 +3128,7 @@ function registerHandlers() {
     });
     secureWindow(view);
     view.webContents.once('render-process-gone', () => { if (terminalView === view) closeTerminal(); });
-    view.setBackgroundColor(db?.lightMode?'#eef1f5':'#0e0f12');
+    view.setBackgroundColor(db?.lightMode?'#dde1e8':'#0e0f12');
     window.contentView.addChildView(view);
     layoutPages();
     publish();

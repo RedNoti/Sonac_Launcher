@@ -1,316 +1,416 @@
-# SONAC LAUNCHER 디자인 · 레이아웃 · 모션 통합 가이드
+# SONAC LAUNCHER 디자인·모션 가이드
 
-[직접 조작하는 HTML 쇼케이스](index.html) · [상세 HTML 가이드](sonac-launcher-design.html)
+기준 버전 a0.5.9 · 내부 버전 0.5.15 · 정리일 2026-12-16
 
-## 문서 사용법
+[움직이는 HTML 가이드](sonac-launcher-design.html)
 
-작성일: 2026-12-08 · 기준: a0.5.1.1 이후 작업 트리와 제공된 디자인 자료 10종(HTML·MD 20개).
+## 1. 문서와 미리보기
 
-이 문서는 소낙 런처의 공통 디자인, 화면 구성, 조작, 상태 표시와 모션을 한곳에서 설명합니다. HTML 가이드는 외부 파일 없이 열 수 있으며 각 화면의 원본 데모를 펼쳐 조작할 수 있습니다. Markdown은 GitHub README와 코드 리뷰에서 읽는 명세입니다.
+현재 저장소의 UI 구현을 기준으로 화면 구성, 컴포넌트, 상태, 애니메이션을 정리했습니다. HTML은 실제 앱의 CSS·아이콘·렌더링 코드를 포함하는 독립 파일입니다. 내려받아 브라우저에서 열면 인터넷 연결이나 추가 파일 없이 작동합니다.
 
-**현재 기준**은 실제 앱 코드와 이후에 확정한 변경 사항입니다. **원본 데모**는 첨부한 디자인의 흐름과 모션을 확인하는 샘플입니다. 데모의 로그인·파일 작업·터미널·AI 응답·서버 점검은 실제 서비스 연결이 아닙니다.
+HTML에는 공통 컴포넌트·아이콘을 포함한 20개 예제가 있습니다. 상단에서 화면을 선택하고, 실제 화면 안의 버튼·메뉴·탭을 누를 수 있습니다. 테마, 플랫폼 표시, 화면 폭, 모션 줄이기, 다시 재생도 제공합니다.
 
-원본의 옛 셋업 선택지, 음악 사이드 패널, 큰 테마 토글 등은 현재 앱과 다릅니다. 아래의 현재 기준을 우선하며 원본 데모를 그대로 제품 기능으로 해석하지 않습니다. 이번 문서 통합은 앱 기능을 변경하거나 릴리스 빌드를 수행하지 않습니다.
+로그인·NAS 조회·동기화·AI 응답·메일·서버 점검은 예제 데이터입니다. 네트워크 요청, 계정 인증, 실제 파일 수정과 시스템 명령 실행은 하지 않습니다. 음악은 진행 상태를 확인할 수 있는 30초 무음 WAV를 사용하고, 영상은 시각적 배치를 보여줍니다. 실제 NAS 영상·음원은 포함하지 않습니다. 터미널은 별도 예제 화면이며 실제 셸을 실행하지 않습니다.
 
-## 공통 디자인과 색상
+## 2. 전체 방향
 
-전체 방향은 낮은 대비의 바탕 위에 둥근 면, 간결한 선형 아이콘, 선명한 주요 동작을 배치하는 것입니다. 다크는 완전한 검정, 라이트는 완전한 흰색을 넓은 바탕으로 사용하지 않습니다.
+어두운 중성 배경, 단계가 나뉜 면, 선형 아이콘, 둥근 컨트롤을 사용합니다. 주요 동작은 파랑, 정상은 초록, 주의는 노랑, 실패는 붉은 계열로 구분합니다. 색만으로 상태를 전달하지 않고 문구·수치·아이콘을 함께 사용합니다.
 
-| 역할 | 다크 모드 | 라이트 모드 |
+글꼴은 Apple SD Gothic Neo, Malgun Gothic, Noto Sans KR, system-ui, sans-serif 순입니다. 시스템 글꼴 차이 때문에 Windows와 Mac의 글자 모양은 달라질 수 있습니다. 화면 전체를 확대하는 방식 대신 콘텐츠 폭과 타일 배치를 조절합니다.
+
+| 규격 | 현재 값 |
+| --- | --- |
+| 컨트롤 높이 | 39 / 47 / 56px |
+| 컨트롤 모서리 | 12 / 14 / 18px |
+| 공통 뒤로가기 | 44×44px, 반경 15px, 꺾쇠 아이콘 |
+| 아이콘 | SVG, currentColor 기반, 장식용은 aria-hidden |
+| 포커스 | 3px 테두리, 기본 offset 2px |
+| 일반 본문 | 14px 중심, 화면별 제목·메타데이터 크기 별도 지정 |
+| 수치 | tabular-nums를 사용해 사용량·시간의 자리 폭 유지 |
+
+## 3. 색상과 테마
+
+색은 CSS 변수로 관리합니다. 앱 전체, 확인창, 터미널에 같은 테마를 전달합니다. 컬러 앱 타일의 아이콘은 두 테마 모두 밝게 유지합니다.
+
+<!-- TOKENS -->
+| 변수 | 다크 | 라이트 |
 | --- | --- | --- |
-| 페이지 배경 | `#0F1013` | `#EEF1F5` |
-| 패널 | `#15171C` | `#F5F7FA` |
-| 카드 | `#14171D` | `#F6F8FB` |
-| 알림·오버레이 면 | `#20242D` | `#E1E7F0` |
-| 기본 글자 | `#ECEDEF` | `#273348` |
-| 보조 글자 | `#CBD8EF` | `#4D5D75` |
-| 작은 안내 글자 | `#9BA1AD` | `#59677B` |
-| 구분선 | `#23262D` | `#D3DBE7` |
-| 주요 동작 | `#2F66D8` | `#2F66D8` |
-| 포커스 | `#8AB4FF` | `#3169C7` |
-| 정상 | `#4CC38A` | `#16734B` |
-| 주의 | `#E8B24A` | `#805B12` |
-| 오류 | `#FFB2AB` | `#A73749` |
+| --bg | `#0f1013` | `#dde1e8` |
+| --panel | `#15171c` | `#e4e8ee` |
+| --card | `#14171d` | `#e6e9ef` |
+| --tonal | `#1e2430` | `#ced6e2` |
+| --overlay | `#20242d` | `#eaedf2` |
+| --line | `#23262d` | `#c5cdda` |
+| --border | `#3a3f4b` | `#a7b3c6` |
+| --text | `#ecedef` | `#202b3d` |
+| --muted | `#9ba1ad` | `#455266` |
+| --blue | `#2f66d8` | `#2f66d8` |
+| --focus | `#8ab4ff` | `#2a59ae` |
+| --good | `#4cc38a` | `#0e5737` |
+| --warning | `#e8b24a` | `#654607` |
+| --error | `#ffb2ab` | `#8f2637` |
 
-| 공통 규격 | 현재 기준 |
+테마 토글은 해·달 손잡이 이동, 파동, 광선 회전·별 반짝임을 포함합니다. 동작 줄이기에서는 위치와 상태를 즉시 반영합니다. 텍스트·표·강조색은 라이트 테마에서 각각 별도로 바뀌므로 전체 화면 반전 효과로 구현하지 않습니다.
+
+라이트 테마는 순백에 가까운 면을 쓰지 않습니다. 배경 `#dde1e8` 위에 패널·카드·오버레이를 한 단계씩 밝게 올리고, 어두워진 배경에 맞춰 글자와 상태색의 명도를 함께 낮췄습니다.
+
+## 4. 시작 화면과 로그인
+
+사용 기능 선택은 NAS·서버·메일 조합으로 구성합니다. 단계별 진행 표시, 선택 타일 강조, 단계 진입 모션이 있습니다. 선택한 기능에 따라 로그인 경로와 홈 진입 화면이 바뀝니다.
+
+NAS 로그인에는 저장된 NAS 선택, 주소·계정·비밀번호, OTP, 로그인 유지와 상태 표시가 있습니다. AI·서버 업데이터 로그인은 별도 계정 화면을 사용합니다. 실제 앱에서는 권한 확인이 끝난 연결 상태로 홈을 그려 NAS 관리 메뉴가 나중에 끼어드는 현상을 줄입니다.
+
+로딩 상태는 공통 회전 표시와 접근성 상태 설명을 사용합니다. 실패하면 오류 문구를 다시 읽을 수 있어야 합니다.
+
+## 5. 홈과 창 크기 대응
+
+로고와 동기화·편집·설정 버튼을 상단에 둡니다. 그 아래에 SYNOLOGY, 미디어, GIT, 서비스 그룹과 권한이 있는 경우 NAS 관리 그룹을 표시합니다. 하단은 동기화 폴더입니다.
+
+| 영역 | 현재 구현 |
 | --- | --- |
-| 글꼴 | Apple SD Gothic Neo → Malgun Gothic → Noto Sans KR → system-ui → sans-serif |
-| 컨트롤 높이 | 작은 39px · 기본 47px · 큰 56px. 최근 공통 버튼을 약 7~8% 확대한 값 |
-| 컨트롤 모서리 | 12px · 14px · 18px |
-| 일반 스위치 | 45×26px, 원형 손잡이 18px |
-| 기본 상호작용 | 150ms ease-out, 누를 때 scale .96 |
-| 키보드 포커스 | 3px 포커스 선, 바깥 간격 2px |
-| 기본 대화상자 | 최대 520px, 와이드 최대 860px, 화면 여백 확보 |
-| macOS 상단 | 40px 창 드래그 영역 |
+| 콘텐츠 최대 폭 | 1600px |
+| 로고 위 여백 | 기본 clamp(40px, 5dvh, 64px), 짧은 창에서는 40px |
+| 좌우 여백 | 기본 clamp(24px, 5vw, 120px) |
+| Mac 타일 크기 | 최소 104px, 선호 크기 최대 144px |
+| Windows 타일 크기 | 최소 112px, 선호 크기 최대 152px |
+| 타일 글자 | Mac 14px, Windows 15px |
+| 배치 계산 | 창 크기 또는 메뉴·폴더 구조가 바뀔 때 requestAnimationFrame으로 계산 |
+| 작은 창 | 폭 900px 이하에서 CSS 줄바꿈·작은 타일 규칙 사용 |
 
-색은 `--bg`, `--panel`, `--text`, `--muted`, `--overlay`, `--error` 같은 역할별 변수로 적용합니다. 배경만 고정 다크색으로 두고 글자만 라이트색으로 바꾸지 않습니다. 업데이트 알림, 전송 알림, 일반 토스트, 메뉴, 도움말, 오류·성공 상태를 두 테마에서 함께 확인합니다.
+남는 가로·세로 공간을 측정해 선호 크기 안에서 타일을 키웁니다. 최소 크기로도 모두 담을 수 없으면 스크롤을 허용합니다. 폴더를 많이 추가했을 때 모든 항목이 반드시 한 화면에 들어간다는 규칙은 없습니다.
 
-영상 로딩처럼 어두운 면을 유지하는 영역은 밝은 글자를 명시합니다. PDF 문서의 흰 종이와 컬러 앨범아트는 테마 배경을 따라 뒤집지 않습니다.
+타일 진입은 600ms입니다. 100ms부터 항목마다 55ms씩 순서를 주며 페이지 전환 시 추가 지연이 적용될 수 있습니다. 호버는 위로 6px 이동하고 1.04배가 되며, 누르면 0.96배로 줄어듭니다.
 
-## 아이콘과 홈 화면
+## 6. 파일 스테이션
 
-앱 타일은 둥근 정사각형과 중앙 아이콘, 아래 중앙 정렬 이름으로 구성합니다. 상단 조작 버튼은 같은 크기와 면 색상을 사용하고 동기화 상태는 글자와 상태 점을 함께 표시합니다.
+좌측 경로·공유 폴더, 상단 경로와 탐색 컨트롤, 중앙 파일 목록·그리드, 선택 작업 표시줄로 구성합니다. 폴더와 파일은 각각의 아이콘과 선택 상태로 구분합니다.
 
-| 앱 | 아이콘 형태 | 기본 타일 색 |
-| --- | --- | --- |
-| 파일 스테이션 | 두 단의 서버 | `#2D68DB` |
-| 영상 플레이어 | 화면과 재생 삼각형 | `#3560B8` |
-| 음악 플레이어 | 연결된 두 음표 | `#7A52BA` |
-| GitHub | 브랜치 연결 | `#B34A20` |
-| 터미널 | 둥근 창과 프롬프트 | 다크 `#15171C`, 라이트 `#263B59` |
-| AI | 별·반짝임 | `#6240C0` |
-| 메일 | 봉투 | `#1B8A7A` |
+다중 선택·선택 개수 변화·아이콘 교체·우클릭 메뉴에 모션을 적용합니다. 우클릭 메뉴는 창 바깥으로 나가지 않도록 위·아래와 좌·우 방향을 조절합니다. 키보드 방향키, Home·End, Enter, Escape로 메뉴를 조작합니다.
 
-원본 아이콘 규격은 SVG viewBox 24×24, 선 두께 1.6, round 끝·연결, `currentColor`입니다. 실제 앱에는 24×24와 48×48 아이콘이 함께 있어 viewBox에 맞는 선 두께를 사용합니다. 컬러 앱 타일의 아이콘은 밝게 유지합니다.
+미리보기에는 이미지·PDF·문서·텍스트·미디어별 제한이 있습니다. a0.5.8 기준 큰 영상은 우클릭의 플레이어로 재생을 사용할 수 있습니다. 독립 재생은 기존 미디어 연결 폴더를 변경하지 않으며 뒤로 가면 탐색기로 돌아갑니다.
 
-홈은 상단 로고·상태·동작 버튼, 가운데 SYNOLOGY / 미디어 / GIT / 서비스 그룹, 아래 동기화 파일 영역으로 나눕니다. 미디어에는 영상·음악·메일이 표시되며 사용할 기능에 따라 구성이 달라집니다. 음악은 별도 페이지와 하단 알림을 사용합니다.
+## 7. 동기화와 파일 충돌
 
-라이트 모드에서 비선택 NAS·추가 타일은 연한 푸른 면과 진한 푸른 아이콘으로 표시합니다. 폴더 아이콘은 채움색을 사용하며 동기화 그룹도 밝은 푸른 면으로 맞춥니다. 동기화 그룹은 폴더 미리보기 최대 네 칸 또는 추가 항목 수로 내용을 보여줍니다.
+동기화 폴더는 단일 폴더 또는 그룹 타일로 표시합니다. 그룹 안에는 최대 네 칸의 미리보기와 추가 항목 수가 나타납니다.
 
-## 첫 실행과 로그인
+하단 알림에는 현재 폴더, 전체 순서, 처리 건수 또는 전송량을 보여줍니다. 알림을 펼치면 폴더별 결과가 나옵니다. 일부만 실패해도 실패로 표시하며 닫을 때까지 원인 확인이 가능합니다.
 
-중앙 카드 안에서 단계를 이동하며, 진행 점과 오른쪽 아래 이전·다음 버튼을 유지합니다. 긴 NAS 양식은 주소와 계정 두 화면으로 분리합니다.
-
-| 단계 | 현재 화면·동작 |
+| 상황 | 동작 |
 | --- | --- |
-| 환영 | 로고와 환영 제목, 불필요한 보조 설명을 줄여 중앙 정렬 |
-| 기능 선택 | NAS · 서버 업데이터 · 메일을 각각 선택, 아래 모두 선택 체크박스 |
-| 서버 계정 | 서버 기능을 고른 경우 계정 연결 |
-| NAS 주소 | NAS 이름과 DSM 주소 또는 QuickConnect 주소 |
-| NAS 계정 | 사용자 이름·비밀번호와 필요한 인증 정보 |
-| 앱 안내 | 앱 타일이 순차 등장하는 짧은 튜토리얼 |
-| 알림 안내 | 원에서 알약으로 펼쳐지는 하단 알림 튜토리얼 |
-| 완료 | 완료 아이콘과 제목 사이 간격 확보, “시작을 눌러 시작해보세요”, 버튼 “시작” |
+| 같은 내용 | 건너뜀 |
+| NAS 파일의 수정 시각이 확실히 더 최신 | 다운로드·내용 검사 후 교체 |
+| 서버가 더 최신이 아님 | 수동 동기화에서 PC 파일 유지 / 서버 파일로 교체 선택 |
+| 시각 비교 불가 | 같은 확인창 제공. GitHub도 이 경우에 포함 |
+| 앞으로 이 선택으로 고정하기 | 다음 충돌부터 기억한 유지·교체 적용 |
+| 자동 동기화, 기억한 선택 없음 | 확인이 필요한 PC 파일 보존 |
+| 확인 중 PC 내용 변경 | 교체하지 않고 오류로 안내 |
 
-메일만 선택하는 단독 사용도 지원합니다. 실제 단계 수는 선택한 기능과 연결 상태에 따라 정해집니다. 원본 데모의 NAS / 서버 / 둘 다 단일 선택과 6·7·8단계 수는 이전 디자인 예시입니다.
+설정의 동기화 충돌 확인 스위치를 다시 켤 수 있습니다. 끈 경우 PC 파일 유지 또는 서버 파일로 교체를 선택합니다. 일반 파일 작업 확인 생략과 독립적으로 작동합니다. 날짜는 최신 여부의 단서이며 내용은 해시로 별도 비교합니다.
 
-원본 카드 규격은 708×500px, 모서리 48px, 여백 42px입니다. 앱에서는 창 크기에 맞게 제한하고 내용이 잘리지 않도록 합니다. 진행 점은 선택된 점의 너비를 늘려 현재 위치를 표시합니다.
+## 8. NAS 시스템 창
 
-일반 시작 화면은 왼쪽 로고·저장소 선택, 오른쪽 선택한 연결의 로그인 또는 등록·수정 양식입니다. NAS를 바꿀 때 설정 화면을 잠깐 거치지 않고 해당 로그인 화면으로 이동합니다. 시스템 인증이 필요한 경우 앱 안내 뒤에 OS 인증을 요청하며, Mac 암호를 자체 입력창에서 수집하지 않습니다.
+리소스 모니터·로그 센터·저장소 관리자를 하나의 창에서 탭으로 전환합니다. 최대 1200px 폭, 최대 820px 높이이며 본문만 스크롤합니다. 작은 창에서는 여백을 줄이고 카드를 한 열로 배치합니다.
 
-## 파일 스테이션과 툴바
-
-왼쪽은 홈·파일 스테이션·다운로드·즐겨찾기 탐색, 오른쪽은 제목·보기 전환 → 경로와 업로드 → 선택 작업 툴바 → 파일 영역 → 하단 항목 수 순서입니다. 즐겨찾기 삭제 X는 선택 행 안에 둡니다.
-
-| 선택 툴바 순서 | 기능·상태 |
+| 화면 | 구성 |
 | --- | --- |
-| 선택 개수 | 선택 수를 표시하고 선택 상태 변경을 피드백 |
-| 폴더 추가 | 새 폴더 만들기 |
-| 눈 | 파일 미리보기 |
-| 별 | 즐겨찾기 추가 |
-| 다운로드 | 선택 항목 저장 |
-| 연필 | 단일 항목 이름 변경 |
-| 압축 풀기 | 지원 압축 파일의 대상 위치 선택 |
-| 휴지통 | 선택 항목 삭제 |
+| 리소스 | CPU·메모리 원형 수치와 여유, 전체 네트워크, 인터페이스 표 |
+| 로그 | 불러온 로그 건수, link down·up 건수, 날짜별 표, 100개 단위 페이지 |
+| 저장소 | 볼륨별 사용량·남은 용량, 저장소 풀 표, 디스크 표 |
+| 조회 불가 | 정상이나 0으로 만들지 않고 — 또는 확인 불가 |
+| 갱신 실패 | 이전 값은 유지하며 갱신 실패임을 표시 |
 
-작업 가능 여부는 선택 개수·파일 종류·쓰기 권한·현재 경로에 따라 달라집니다. 사용할 수 없는 동작은 비활성으로 표시합니다. 도움말에는 이름과 짧은 설명을 함께 제공합니다.
+리소스는 창이 열린 동안 5초마다 조회합니다. 보이지 않는 탭에는 inert를 적용하며 좌우 방향키와 Home·End로 이동합니다. 탭 슬라이드는 360ms, cubic-bezier(.22,.61,.36,1)입니다. 화면별 스크롤 위치를 유지합니다.
 
-빈 공간 우클릭 메뉴는 새 폴더·업로드·새로고침처럼 현재 위치에 적용되는 작업을 제공합니다. 항목 메뉴는 선택 항목에 맞춰 달라집니다. 메뉴는 화면 밖으로 나가지 않게 위치를 보정하고 바깥 클릭·Escape로 닫습니다.
+## 9. 영상 플레이어
 
-| 입력 | 현재 동작 |
+상단 뒤로가기·제목, 영상 영역, 재생·탐색·음량·전체 화면, 자막, 영상 목록으로 구성합니다. 로딩 오버레이는 영상 위에 표시합니다.
+
+NAS 영상은 플레이어 경로에서 미리보기 용량 제한을 적용하지 않습니다. 알려진 크기의 파일은 받아 온 구간부터 읽고 탐색할 수 있습니다. 실제 재생 가능 여부는 코덱·파일·NAS 응답에 따라 달라집니다. MKV 호환 처리, NAS·로컬 자막 선택과 상태 표시가 있습니다.
+
+HTML 가이드의 영상 화면은 재생 컨트롤 배치와 로딩 상태를 보여주는 예제이며 실제 영상 스트림을 포함하지 않습니다.
+
+## 10. 음악 플레이어
+
+음악은 전체 페이지와 하단 현재 재생 알림으로 구성합니다. 폴더·트랙 목록, 제목·아티스트·길이·앨범 이미지, 재생·이전·다음·셔플·반복·좋아요, 진행 위치·음량을 제공합니다.
+
+반복은 끔 → 전체 반복 → 한 곡 반복 순입니다. 다른 화면에서도 음악 알림을 펼쳐 조작합니다. 재생 중 이퀄라이저와 앨범 이미지에 상태 모션을 사용합니다. 재생 시간 갱신에서는 전체 트랙 목록을 반복 검색하지 않습니다.
+
+음악 메타데이터는 보이는 항목을 중심으로 읽습니다. 앨범 이미지 URL 캐시는 제한하며 불필요한 URL과 이전 목록 참조를 해제합니다.
+
+## 11. AI 채팅
+
+좌측 새 대화·검색·대화 목록, 중앙 메시지, 하단 첨부·입력·추론 강도·전송으로 구성합니다. 사용자 메시지는 말풍선, AI 메시지는 아이콘과 본문으로 구분합니다.
+
+대기 점 애니메이션, 단계 표시, 경과 시간, 스트리밍, 중지, 생성 파일·오류 상태를 제공합니다. 답변 중 다른 화면으로 이동해도 작업을 유지하고 하단 알림으로 진행·완료·실패를 보여줍니다. 대화 보기를 누르면 해당 대화로 돌아갑니다.
+
+화면에 보이는 답변 갱신은 requestAnimationFrame으로 묶습니다. 추론 단계·경과 시간과 모델 응답 속도는 실제 요청에 따라 달라지며, 모션으로 응답 완료를 가장하지 않습니다.
+
+## 12. 메일
+
+메일 마크와 공통 뒤로가기, 검색·계정, 편지함 사이드바, 목록·읽기 영역으로 구성합니다. 읽지 않은 상태, 별표, 다중 선택, 폴더 이동·보관·스팸·휴지통을 구분합니다.
+
+본문 읽기와 새 메일 작성은 각각 별도 화면 상태를 가집니다. 작성창은 열림 모션과 창 크기 전환을 사용합니다. 동기화에는 회전 아이콘과 진행선, 삭제에는 행 축소·이동 모션이 있습니다.
+
+첨부 준비·연결 검사·메일 조회는 로딩 상태를 제공하며, 실패는 본문과 구별되는 안내로 표시합니다. 비밀번호와 실제 메일 내용은 HTML 가이드에 포함하지 않습니다.
+
+## 13. GitHub와 터미널
+
+GitHub 화면은 계정 연결 상태, 추적 저장소, 커밋, 동기화 항목 생성으로 구성합니다. 비공개·공유 저장소의 접근 가능 여부는 토큰·조직 권한에 따라 달라집니다.
+
+터미널은 제목·홈 버튼, 세션 탭·추가 버튼, 터미널 영역, 저장된 연결 팝오버를 사용합니다. 헤더·탭·카드 진입과 팝오버 목록 모션이 있습니다. Electron에서 네이티브 셸을 실행하며 브라우저 HTML은 모양과 예제 입력만 재현합니다.
+
+## 14. 서버 업데이터
+
+상단 계정과 도구, 서버·운영 웹페이지·일일 보고 요약, 세 개 탭의 본문으로 구성합니다. 서버 카드에는 배포 버전·실행 상태·업데이트 단계·시작·중지·로그 등의 동작을 둡니다.
+
+웹 점검에는 정상·주의·실패·점검 중 상태, 시각, 지연 시간, 재시도 및 검사 범위를 표시합니다. 메뉴 자동 탐색·필수 경로·HTTP·인증서 확인을 구분합니다. 점검 중에는 상태 점에 펄스를 사용합니다.
+
+일일 보고 행은 펼치기 전에도 제목과 요약을 읽을 수 있어야 하며 펼치면 상세가 나타납니다. 긴 보고 목록에서 행 높이를 줄여 내용을 잘라내지 않습니다.
+
+## 15. 하단 알림과 공통 상태
+
+업데이트·파일 전송·동기화·음악·AI 작업은 같은 하단 알림 도크를 사용합니다. 기본 높이는 60px이며 앞쪽 알림, 뒤쪽 대기 알림, 숨겨진 알림 순서로 쌓입니다.
+
+| 동작 | 현재 구현 |
 | --- | --- |
-| Ctrl/Cmd+C | 선택 항목 복사 |
-| Ctrl/Cmd+X | 잘라내기, 대상 항목을 흐리게 표시 |
-| Ctrl/Cmd+V | 현재 NAS 폴더로 붙여넣기 |
-| 로컬 파일 드롭 | 현재 폴더 또는 놓은 NAS 폴더로 업로드 |
-| 폴더 업로드 | 하위·빈 폴더 구조 유지, 폴더 선택 버튼 또는 드롭 |
-| NAS 항목 드래그 | 대상 NAS 폴더로 이동 |
+| 알림 진입 | 작은 원형 면이 나타난 뒤 폭이 늘어남 |
+| 폭·높이 변화 | 대체로 600ms, 컴포넌트별 탄성 곡선 |
+| 표시 순서 | 20ms 후 visible, 550ms 후 expanded |
+| 상세 펼치기 | aria-expanded와 inert를 갱신하며 본문 높이에 맞춤 |
+| 다음 알림 보기 | 위로 드래그하거나 뒤쪽 알림 선택, 230ms 순서 변경 |
+| 포인터 조작 | 8px 이동부터 드래그 판별, 위로 40px / 아래로 50px 임계 |
+| 성공·실패 | 아이콘·색·문구로 함께 전달 |
+| 로딩 | 공통 18px 회전 링, 기본 850ms 반복, 접근성 설명 유지 |
 
-같은 이름의 파일은 이름을 바꿔 둘 다 저장 / 덮어쓰기 / 건너뛰기를 묻고, 앞으로 같은 상황에 적용할 수 있습니다. 같은 이름의 폴더는 합쳐 하위 파일을 처리합니다. 실패한 업로드를 재시도할 때 원래 하위 경로를 유지합니다.
+오류 메시지와 실제 데이터는 로딩 표시로 가리지 않아야 합니다. 미정 사용량과 알 수 없는 수치는 0으로 표시하지 않습니다.
 
-일반 파일 작업 확인 생략과 압축 풀기 선택창 생략은 별도 설정입니다. 압축은 현재 폴더 또는 압축 파일명으로 새 폴더 만들기를 선택합니다. 필수 보안 확인은 생략 설정과 관계없이 표시합니다.
+## 16. 설정과 플랫폼
 
-## 하단 알림과 전송 상태
+설정은 계정·런처·미디어·동기화 영역으로 나뉩니다. 테마, 메뉴 막대·트레이, 자동 시작, 파일 작업 확인, 압축 위치, 동기화 충돌, 미디어 폴더 등을 관리합니다.
 
-음악·업로드·다운로드·업데이트는 화면 하단 중앙의 공통 알림 영역을 사용합니다. 간단한 작업 결과는 짧은 토스트로 보여주고, 진행 중인 작업은 진행률·파일명·상태를 표시합니다.
+Mac은 상단 시스템 타이틀 영역을 별도로 확보합니다. Windows·Linux는 해당 시스템 창 장식을 사용합니다. 공통 UI는 앱 안에서 유지하되 시스템 글꼴·창 제어·네이티브 셸 동작은 플랫폼에 따릅니다.
 
-| 항목 | 기준 |
+배포 형식은 Windows x64 MSI, Mac Apple Silicon DMG, Linux x64 DEB입니다. Linux DEB는 Ubuntu·Debian 계열 대상이며 현재 자동 설치 업데이트는 지원하지 않습니다.
+
+## 17. 모션 규칙과 접근성
+
+공통 컨트롤 변화는 150ms ease-out입니다. 페이지는 cubic-bezier(.22,1,.36,1), 타일은 cubic-bezier(.34,1.56,.64,1)을 주로 사용합니다.
+
+| 대상 | 시간·효과 |
 | --- | --- |
-| 초기 형태 | 60×60px 원 |
-| 접힌 알림 폭 | min(420px, 화면 폭 − 40px), 높이 60px |
-| 상세 폭 | min(444px, 화면 폭 − 24px) |
-| 위치·모서리 | 아래에서 28px, 접힘 30px·펼침 32px |
-| 등장 | 원이 스프링으로 등장한 뒤 550ms에 폭 확장 |
-| 진행 | 링과 막대, 퍼센트, 현재 파일 상태 |
-| 보조 정보 | 예상 남은 시간·전송 속도를 작은 회색 글자로 표시 |
-| 상세 목록 | 알림을 누르면 위로 확장, 실패 사유와 파일별 결과 표시 |
+| 페이지 나가기 | 300ms, 위로 10px·0.985배·블러 4px |
+| 페이지 들어오기 | 550ms, 지연 260ms, 아래 18px·0.985배·블러 6px |
+| 타일 등장 | 600ms, 아래 14px·0.6배에서 시작 |
+| 타일 반응 | 450ms 이동·스케일, 누름은 120ms |
+| 파일 사이드바 | 500ms, 왼쪽 28px에서 들어옴 |
+| 파일 영역 | 600ms, 지연 120ms, 0.94배에서 시작 |
+| 우클릭 메뉴 | 등장 300ms, 사라짐 150ms, 행별 350ms |
+| NAS 탭 | 360ms 가로 이동 |
+| 터미널 | 헤더 600ms, 탭 500ms, 카드 700ms |
+| 음악 이퀄라이저 | 1초 반복, 막대별 위상 차이 |
+| 공통 스피너 | 850ms 선형 반복 |
+| AI 대기 점 | 1초 반복 |
+| 테마 | 손잡이 이동·파동·광선·별 모션 |
 
-진행 목록은 현재 전송 항목을 자동으로 따라갑니다. 사용자가 직접 스크롤하면 추적을 멈추고 10초 동안 조작이 없으면 다시 따라갑니다. 실패 알림은 사용자가 상세를 확인할 수 있게 유지합니다.
+시스템의 prefers-reduced-motion을 존중합니다. 현재 CSS에는 전체 애니메이션·전환을 끄는 규칙과 일부 후기 선언의 예외가 함께 있으므로 실제 렌더링을 기준으로 확인합니다. 공통 로딩은 줄이기 상태에서 느린 회전 규칙이 선언되어 있으나 전역 animation:none !important가 우선할 수 있습니다. HTML 가이드의 모션 줄이기 버튼은 내부의 모든 모션을 명시적으로 끕니다.
 
-여러 알림이 겹치면 뒤 알림은 위로 20px, 94% 크기로 보입니다. 앞 알림을 위로 40px 이상 쓸거나 뒤 알림을 누르면 순서를 바꿉니다. 전환 때 앞 알림이 위로 74px 이동한 뒤 230ms에 순서를 교체합니다. 상세를 펼치는 동안 뒤 알림은 숨깁니다.
+키보드 포커스, Escape 닫기, 탭 이동, aria-selected·aria-expanded·aria-busy, 비활성 영역의 inert를 유지합니다. HTML 가이드는 예제 화면이라 실제 인증·권한 검사를 대체하지 않습니다.
 
-확인·오류 문구도 현재 테마의 배경과 글자를 함께 적용합니다. 예를 들어 “이 채널에서 받을 수 있는 새 버전이 없습니다.”는 라이트 모드에서 연한 푸른 회색 면과 진한 글자로 표시합니다.
+## 18. 구현 위치와 갱신
 
-## 음악 플레이어 페이지
-
-홈의 음악 아이콘은 전용 페이지를 엽니다. 왼쪽에는 현재 재생, 오른쪽에는 폴더·앨범 또는 곡 목록을 둡니다. 이전의 홈 오른쪽 사이드 플레이어는 현재 기준에서 사용하지 않습니다.
-
-| 영역 | 구성 |
+| 구현 | 경로 |
 | --- | --- |
-| 왼쪽 위 | 홈으로 돌아가는 버튼과 음악 플레이어 제목 |
-| 현재 재생 | 1:1 앨범아트, 곡 제목, 아티스트·앨범 정보 |
-| 탐색 | 재생 위치와 현재·전체 시간 |
-| 조작 | 셔플, 이전, 재생/일시정지, 다음, 반복, 볼륨 |
-| 라이브러리 | 폴더·앨범 이름, 곡 수, 썸네일, 재생 중 표시 |
-| 곡 목록 | 제목, 아티스트, 길이, 선택·재생 상태 |
+| 공통 스타일·테마별 색·대부분의 모션 | src/ui/styles/style.css |
+| 화면 상태·탐색·미디어·AI·알림 | src/ui/app.js |
+| 아이콘 | src/ui/shared/icons.js |
+| 반응형 홈 배치 | src/ui/shared/home-layout.js |
+| 공통 로딩·뒤로가기 | src/ui/shared/ui-feedback.js |
+| 알림 쌓기·드래그·포커스 | src/ui/shared/notice-dock.js |
+| NAS 관리 창 | src/ui/nas/admin-ui.js |
+| 메일 | src/ui/mail/mail-ui.js |
+| 서버 대시보드 | src/ui/server/dashboard.js |
+| 동기화 폴더·GitHub | src/ui/workspace/workspace-ui.js |
+| 터미널 | src/ui/terminal/terminal-ui.mjs |
+| 미디어·문서 미리보기 | src/ui/media/preview-ui.mjs |
+| 가이드 빌드 | scripts/build-design-guide.py |
+| 가이드 예제 데이터 | docs/design/demo-fixture.js |
 
-이전·재생·다음은 큰 아이콘 중심으로 표시하고 두꺼운 파란 배경을 사용하지 않습니다. 반복은 꺼짐 / 전체 반복 / 한 곡 반복 상태를 구분합니다. 셔플·반복은 활성 색상과 상태를 함께 표시합니다.
+가이드는 자동으로 제품에 적용되는 디자인 파일이 아닙니다. 실제 앱 변경 후 scripts/build-design-guide.py를 실행해 HTML에 포함된 UI와 모션 목록을 갱신합니다. 예제 데이터는 공개 가능한 임의 데이터만 사용합니다.
 
-폴더를 누르면 같은 목록 영역에서 곡 목록으로 전환합니다. 재생 중인 폴더에는 은은한 보라색 강조와 이퀄라이저를 표시합니다. 로딩·빈 상태·오류는 오른쪽 목록 영역 중앙에 배치합니다.
+## 19. 모바일
 
-기본 NAS 폴더는 설정 → 미디어에서 변경합니다. 음악 메타데이터와 앨범아트를 읽고 다음 곡을 미리 불러옵니다. 페이지를 나가도 음악은 계속 재생됩니다. 원본은 860px 이하에서 세로로 쌓는 구성을 제시하며 실제 앱에서는 화면 높이도 함께 고려합니다.
+`html[data-device="iphone"]` 또는 `html[data-device="galaxy"]`일 때만 적용되는 별도 레이어입니다. HTML 가이드 상단의 기기 선택에서 확인할 수 있습니다.
 
-## 음악 재생 알림
-
-음악 페이지 밖에서는 하단 알림으로 조작합니다. 음악 페이지가 열린 동안은 같은 음악 알림을 중복 표시하지 않습니다.
-
-접힌 상태는 왼쪽 원형 앨범아트와 진행 링, 가운데 곡 제목·아티스트, 오른쪽 이전·재생/일시정지·다음으로 구성합니다. 길이가 긴 제목은 말줄임 처리합니다.
-
-펼친 상태는 큰 앨범아트와 곡 정보, 접기 버튼, 재생바·시간, 좋아요·셔플과 재생 조작을 보여줍니다. 접기 버튼·아래로 쓸기·바깥 누르기로 접습니다. 원본 데모의 기능 배치와 현재 앱의 단순한 아이콘형 재생 버튼을 함께 참고합니다.
-
-전송 알림이 뜨면 음악 알림이 뒤로 들어가며, 작업이 끝나 알림이 닫히면 다시 앞에 나타납니다. 음악이 멈춘 뒤 3분 동안 재생이 없으면 하단 음악 알림을 숨깁니다.
-
-## 터미널과 저장된 연결
-
-상단은 홈으로 돌아가기·제목·저장된 연결 버튼, 그 아래는 세션 탭, 본문은 터미널 카드입니다. 각 탭은 독립 세션이며 새 탭과 닫기 조작을 제공합니다.
-
-저장된 연결은 북마크 버튼에서 팝오버로 엽니다. 전체·분류 필터, 이름과 분류가 있는 행, 추가·편집·삭제, 연결 실행을 제공합니다. 명령은 선택했을 때만 실행합니다.
-
-| 동작 | 표현 |
+| 영역 | 모바일 규칙 |
 | --- | --- |
-| 새 탭 | 너비와 크기가 커지며 등장 |
-| 저장된 연결 열기 | 패널 스프링 확대, 뒤 배경 페이드, 목록 순차 등장 |
-| 연결 중 | 진행 상태·스피너·중복 입력 방지 |
-| 성공·실패 | 상태 글자와 색상을 함께 표시 |
-| 백업 저장 | 명령어 이름·분류·내용을 JSON 파일로 저장 |
-| 불러오기 | 기존 명령 유지, 동일 항목 건너뛰기, 실행하지 않음 |
+| 하단 메뉴 | 홈 · 파일 · 동기화 · 편집 · 설정. 높이 62px, 반경 26px, safe-area 위에 띄움. 로그인·초기 설정에서는 숨김 |
+| 상단 버튼 | 홈의 동기화·편집·설정 버튼과 각 화면의 홈 복귀 버튼을 하단 메뉴로 이동. 동기화 상태는 버튼의 점 색으로 표시 |
+| 알림 · 아이폰 | 126×37 다이나믹 아일랜드 크기에서 시작 → 살짝 부풂 → 아래로 늘어나며 내용 표시 |
+| 알림 · 갤럭시 | 14px 펀치홀에서 시작 → 42px 방울로 내려옴 → 상태바 아래에서 캡슐로 펼쳐짐 |
+| 알림 색 | 카메라와 이어져 보이도록 두 테마 모두 검은 면 |
+| 알림 제스처 | 탭하면 아래로 펼침, 위로 쓸면 접힘 또는 다음 알림. 대기 알림은 아래로 21px 겹침 |
+| 화면 배치 | 홈 4열, 파일 3열, 메일 편지함은 가로 칩 + 2줄 목록, AI 대화 목록은 서랍, 설정 항목은 가로 칩, NAS 관리는 바텀 시트 |
+| 입력 | 입력 글자 16px(iOS 자동 확대 방지), 키보드가 열리면 하단 메뉴 숨김, 파일은 길게 눌러 메뉴 |
 
-원본 HTML의 명령 입력과 SSH 연결은 UI 데모입니다. 실제 런처는 로컬 터미널 세션을 실행합니다. 라이트 모드에서는 터미널 화면도 테마를 따르지만 홈의 터미널 앱 타일은 진한 남색으로 유지해 아이콘을 구별합니다.
+모바일 레이어는 작은 터치 화면에서 자동 적용됩니다. 일반 데스크톱 창은 기존 배치를 유지하며, 가이드의 기기 선택에서 iPhone·Galaxy 예제를 확인할 수 있습니다. 기기 상태바와 카메라는 가이드에만 표시됩니다. Android 실행 파일과 NAS 연동은 별도 구현이 필요하며 이번 배포에는 APK를 포함하지 않습니다.
 
-## AI 채팅
+## 20. CSS 모션 전체 목록
 
-왼쪽은 새 채팅·검색·날짜별 대화 목록, 오른쪽은 채팅 제목·모델/추론 강도·대화 본문·입력 영역으로 구성합니다. 사이드바를 접거나 펼쳐 대화 영역을 조절합니다.
+현재 앱 CSS에서 추출한 모션 선언입니다.
 
-| 상태·조작 | 디자인과 동작 |
+<!-- MOTION -->
+| 셀렉터 | 선언 |
 | --- | --- |
-| 새 채팅 | 중앙 환영 제목과 간결한 설명, 추천 질문 |
-| 대화 시작 | 입력 영역이 하단 위치로 이동, 메시지·응답 표시 |
-| 사용자 메시지 | 오른쪽 말풍선과 첨부 카드 |
-| AI 메시지 | 왼쪽 AI 아이콘과 본문, 복사·재생성 등 지원 조작 |
-| 생성 중 | 점 표시·진행 상태, 전송 버튼이 중지 버튼으로 변경 |
-| 대화 더보기 | 이름 변경·삭제 메뉴, 행 너비가 바뀌지 않게 표시 |
-| 첨부 | 입력 왼쪽 +, 파일 선택·드래그 앤 드롭, 파일명·확장자·크기 카드 |
-| 추론 강도 | 모델 옆 선택 메뉴, 선택 상태 명시 |
+| .nas-admin-track | transition = transform 360ms cubic-bezier(.22,.61,.36,1) |
+| .nas-admin-track | transition = none |
+| button | transition = background-color var(--control-motion), color var(--control-motion), scale var(--control-motion) |
+| :is(input:not([type="checkbox"]), select, textarea) | transition = background-color var(--control-motion), border-color var(--control-motion) |
+| .tile .icon | transition = translate 450ms var(--tile-spring), scale 450ms var(--tile-spring) |
+| .tile .icon .ui-icon | transition = scale 450ms var(--tile-spring) |
+| .tile:active:not(:disabled) .icon | transition-duration = 120ms |
+| #home:not([hidden]) .tiles .icon | animation = tile-in 600ms var(--tile-spring) backwards · animation-delay = calc(var(--tile-delay, 100ms) + var(--tile-page-delay, 0ms)) |
+| ::view-transition-group(root) | animation = none |
+| ::view-transition-old(root) | animation = page-out 300ms var(--page-easing) both |
+| ::view-transition-new(root) | animation = page-in 550ms var(--page-easing) 260ms both |
+| html[data-browser-motion]::view-transition-new(root) | animation = none |
+| html[data-browser-motion]::view-transition-group(browser-files), html[data-browser-motion]::view-transition-group(browser-sidebar) | animation = none |
+| html[data-browser-motion="enter"]::view-transition-new(browser-sidebar) | animation = browser-sidebar-in 500ms var(--page-easing) both |
+| html[data-browser-motion="enter"]::view-transition-new(browser-files) | animation = browser-files-in 600ms var(--page-easing) 120ms both |
+| html[data-browser-motion="files"]::view-transition-old(browser-files) | animation = fade-out 300ms var(--page-easing) both |
+| html[data-browser-motion="files"]::view-transition-new(browser-files) | animation = browser-folder-in 300ms var(--page-easing) both |
+| .signin-form-area > :is(form, #server-login) | transition = opacity 180ms ease-out, transform 180ms ease-out |
+| .signin-form-area > :is(form, #server-login)[inert] | transition = opacity 180ms ease-in, transform 180ms ease-in, visibility 0s linear 180ms |
+| .signin-loading | animation = signin-loading-in 200ms ease-out 100ms both |
+| .signin-spinner | animation = signin-spin .85s linear infinite |
+| .nas-profiles .tile[aria-pressed="true"] .icon::after | animation = tile-selection-in 400ms var(--tile-spring) both |
+| dialog[open], .terminal-commands:popover-open, .file-actions-menu:not([hidden]) | animation = panel-in 190ms ease-out both |
+| dialog[open]::backdrop | animation = fade-in 190ms ease-out both |
+| .update-bar:not([hidden]) | animation = update-in 350ms var(--update-easing) both |
+| .update-bar[data-leaving] | animation = update-out 180ms ease-in both |
+| .now-notice | transition = transform .5s var(--tile-spring), opacity .2s,
+    width .6s cubic-bezier(.34,1.25,.64,1), height .6s cubic-bezier(.34,1.3,.64,1), border-radius .5s var(--page-easing) |
+| .now-notice:not([data-visible]) | transition = transform .45s var(--page-easing), opacity .25s .1s, width .45s var(--page-easing), height .45s var(--page-easing) |
+| .now-row | transition = opacity .2s |
+| .now-notice[data-expanded] .now-row | transition = opacity .4s .3s var(--page-easing) |
+| .now-ring-fill | transition = stroke-dashoffset .25s linear, stroke .4s |
+| .now-chevron | transition = rotate .55s var(--tile-spring) |
+| .now-detail | transition = opacity .25s, transform .4s var(--page-easing), visibility .25s |
+| .now-notice[data-details-open] .now-detail | transition = opacity .4s .12s var(--page-easing), transform .55s .1s var(--tile-spring) |
+| .update-progress span | transition = width .25s linear |
+| .update-progress:not([aria-valuenow]) span | animation = transfer-progress 1.2s ease-in-out infinite alternate |
+| .now-ring-icon > .ui-icon | animation = notice-icon-in .45s var(--tile-spring) |
+| .now-text[data-change] | animation = notice-label-in .4s var(--page-easing) |
+| .favorite-row | transition = background .25s |
+| .file-card | transition = background-color var(--control-motion), border-color var(--control-motion) |
+| *, *::before, *::after | animation = none !important · transition = none !important |
+| ::view-transition-old(root), ::view-transition-new(root) | animation = none |
+| .terminal-header | animation = terminal-rise .6s var(--page-easing) both |
+| .terminal-tabs-bar | animation = terminal-rise .6s var(--page-easing) 70ms both |
+| .terminal-tab:not(:first-child) | animation = terminal-tab-in .5s var(--tile-spring) both |
+| .terminal-panel | animation = terminal-card-in .7s var(--page-easing) .15s both |
+| .terminal-commands:popover-open | animation = terminal-panel-in .5s var(--tile-spring) both |
+| .terminal-commands::backdrop | animation = fade-in .3s ease both |
+| .terminal-commands:popover-open .terminal-command | animation = terminal-rise .45s var(--page-easing) var(--row-delay) both |
+| .terminal-command button + button | transition = opacity .2s, background-color .2s |
+| .terminal-command-arrow | transition = translate .3s var(--tile-spring) |
+| .selection-bar > .selection-count | transition = background .4s, color .4s |
+| .selection-bump | animation = selection-bump .4s var(--tile-spring) |
+| .selection-bar button | transition = scale .3s var(--tile-spring), background .25s, color .25s, opacity .3s |
+| .selection-icon-switch .ui-icon | animation = file-icon-pop .4s var(--tile-spring) |
+| .file-toolbar-tip | transition = opacity .18s, transform .35s var(--tile-spring) |
+| .file-actions-menu | animation = file-menu-in .3s var(--tile-spring) both |
+| .file-actions-menu[data-closing] | animation = file-menu-out .15s ease-in forwards |
+| .file-actions-menu button | animation = file-menu-item .35s var(--page-easing) both · animation-delay = calc(var(--item-index) * 24ms + 60ms) |
+| .setting-switch[type="checkbox"] | transition = background-color var(--control-motion), border-color var(--control-motion) |
+| .setting-switch::after | transition = translate var(--control-motion) |
+| .usage-progress span | transition = width 450ms var(--tile-spring), background-color 180ms ease |
+| .usage-step > * | animation = usage-rise 450ms var(--page-easing) both |
+| .usage-step > :nth-child(2) | animation-delay = 55ms |
+| .usage-step > :nth-child(3) | animation-delay = 110ms |
+| .usage-step > :is(.usage-logo, .usage-check) | animation = usage-pop 600ms var(--tile-spring) both |
+| .usage-check::after | animation = usage-draw 500ms 180ms var(--page-easing) both |
+| .usage-options label:has(input:checked)::after | animation = tile-selection-in 400ms var(--tile-spring) both |
+| .usage-progress span | transition = none |
+| .server-view-switch > i | transition = transform .45s var(--tile-spring) |
+| #server-monitor-summary.monitoring-live::before | animation = server-live-ring 2s ease-out infinite |
+| .server-monitor-popover | transition = opacity .2s, transform .45s var(--tile-spring) |
+| .server-monitor-popover .setting-switch::after | transition = translate .4s var(--tile-spring) |
+| .server-register-collapse | transition = grid-template-rows .5s var(--page-easing), opacity .4s, margin .5s var(--page-easing) |
+| .server-dashboard .server-monitor-card | animation = server-site-in .55s var(--tile-spring) both · animation-delay = calc(min(var(--site-index), 10) * 55ms + 120ms) · transition = transform .4s var(--tile-spring) |
+| .server-monitor-card[data-removing] | animation = server-site-out .35s var(--page-easing) forwards |
+| .server-monitor-card[data-tone="checking"] .server-site-dot | animation = server-check-pulse 1s infinite |
+| .server-site-dot | transition = background .4s, box-shadow .4s |
+| .server-site-latency span | transition = width .8s var(--page-easing), background .4s |
+| .server-report-card | animation = server-report-in .55s var(--page-easing) both · animation-delay = calc(min(var(--report-index), 8) * 80ms + 150ms) |
+| .server-report-toggle > .ui-icon | transition = rotate .5s var(--tile-spring) |
+| .server-report-body | transition = grid-template-rows .55s var(--page-easing) |
+| .music-art .ui-icon | transition = scale 600ms var(--tile-spring) |
+| .music-equalizer i | animation = music-bars 1s ease-in-out infinite |
+| .music-equalizer i:nth-child(2) | animation-delay = -.4s |
+| .music-equalizer i:nth-child(3) | animation-delay = -.7s |
+| #home | transition = none |
+| .music-equalizer i | animation = none |
+| /* AI chat layout */ .ai-home | transition = grid-template-columns 550ms var(--page-easing) |
+| .ai-writing-dots i | animation = ai-writing 1s ease-in-out infinite |
+| .ai-writing-dots i:nth-child(2) | animation-delay = 150ms |
+| .ai-writing-dots i:nth-child(3) | animation-delay = 300ms |
+| .ai-welcome | animation = panel-in 550ms var(--page-easing) both |
+| .ai-drop-overlay | transition = opacity 250ms ease |
+| .ai-sidebar | transition = translate 550ms var(--page-easing) |
+| .ai-chat-menu:popover-open | animation = panel-in 190ms ease-out both |
+| #notice-dock .now-notice[data-dragging] | transition = width .6s, height .6s, opacity .25s |
+| .music-nowbar[data-details-open] .music-now-row | transition = opacity .2s |
+| .music-nowbar button | transition = scale .3s var(--tile-spring), background .2s |
+| .music-cover-enter | animation = music-cover-pop .5s var(--tile-spring) |
+| .music-list-enter | animation = music-list-in .4s var(--page-easing) |
+| .usage-options label | transition = transform .45s var(--tile-spring), border-color .25s, background .25s |
+| .usage-demo-tile | animation = setup-tile 5s var(--tile-spring) infinite · animation-delay = calc(var(--k)*55ms) |
+| .usage-demo-notice | animation = setup-notice 6s var(--tile-spring) infinite |
+| .usage-demo-notice > * | animation = setup-notice-content 6s infinite |
+| .usage-demo-tile, .usage-demo-notice, .usage-demo-notice > * | animation = none |
+| .usage-step > * | animation = none |
+| .mail-sidebar | animation = mail-sidebar-in .5s var(--page-easing) |
+| .mail-list-panel | animation = mail-list-in .6s .12s var(--page-easing) both |
+| .mail-star.active | animation = mail-star-pop .4s var(--tile-spring) |
+| #mail-reading | animation = mail-reading-in .4s var(--page-easing) |
+| .mail-accounts | animation = mail-list-in .4s var(--tile-spring) |
+| .mail-compose | animation = mail-compose-in .5s var(--tile-spring) |
+| .mail-syncing #mail-refresh .ui-icon | animation = mail-rotate .8s linear infinite |
+| .mail-syncing .mail-toolbar::after | animation = mail-sync-line 1s var(--page-easing) infinite |
+| .mail-removing | animation = mail-remove .33s var(--page-easing) forwards |
+| .mail-page *, .mail-page *::after | animation = none!important · transition = none!important |
+| .mail-protocol::before | transition = transform .5s var(--tile-spring) |
+| #mail-test-status[data-phase="pending"]::before | animation = mail-rotate .8s linear infinite |
+| .mail-open,.mail-row | transition = background .2s |
+| /* ===================== 테마 토글 ===================== */   #settings-appearance | transition = background .5s ease, border-color .5s ease, box-shadow .5s ease |
+| /* 트랙 전체에 은은한 배경 광원 */   #settings-appearance::before | transition = background .5s ease |
+| /* 움직이는 노브(활성 아이콘 뒤 원) */   #settings-appearance .knob | transition = transform .55s cubic-bezier(.34, 1.56, .64, 1),
+                box-shadow .5s ease, background .5s ease |
+| #settings-appearance.pulse .ripple | animation = appearanceRipple .6s ease-out |
+| /* 아이콘 */   #settings-appearance .theme-symbol | transition = color .4s ease, filter .4s ease, opacity .4s ease, transform .6s cubic-bezier(.34,1.56,.64,1) |
+| /* 활성: 해(라이트) = 주황 / 달(다크) = 노랑, 빛나게 */   #settings-appearance[aria-checked="false"] .sun | animation = appearanceGlowSun 2.4s ease-in-out infinite |
+| #settings-appearance[aria-checked="true"] .moon | animation = appearanceGlowMoon 2.8s ease-in-out infinite |
+| #settings-appearance[aria-checked="false"] .sun .rays | animation = appearanceSpin 9s linear infinite |
+| /* 달 주변 반짝이는 별 (다크 모드에서만) */   #settings-appearance .star | transition = opacity .4s ease, transform .4s ease |
+| #settings-appearance[aria-checked="true"] .star | animation = appearanceTwinkle 2.2s ease-in-out infinite |
+| #settings-appearance[aria-checked="true"] .s2 | animation-delay = .7s |
+| #settings-appearance[aria-checked="true"] .s3 | animation-delay = 1.3s |
+| #settings-appearance:active .knob | transition-duration = .2s |
+| #settings-appearance *, #settings-appearance | animation = none !important · transition-duration = .01ms !important |
+| .server-tabs [role="tab"] | transition = background .2s, border-color .2s |
+| .server-dashboard .server-report-card | animation-duration = .25s |
+| #ai-task-notice[data-phase="pending"] #ai-task-icon .ui-icon | animation = ai-task-pulse 1.8s ease-in-out infinite |
+| #ai-task-icon .ui-icon | animation = none !important |
+| [data-loading-ui]::before | animation = signin-spin .85s linear infinite |
+| [data-loading-ui]::before | animation-duration = 2s |
+| html[data-device][data-m-tabs] #m-tabbar | transition = translate .35s var(--page-easing), opacity .25s |
+| #m-tabbar button | transition = color .2s, background-color .25s, scale .3s var(--tile-spring) |
+| #m-tabbar [data-m-tab="sync"][data-running] .m-sync-orb .ui-icon | animation = signin-spin 1s linear infinite |
+| html[data-device] #notice-dock .now-notice | transition = top .6s cubic-bezier(.34,1.25,.64,1), transform .5s var(--tile-spring), opacity .18s,
+    width .6s cubic-bezier(.34,1.22,.64,1), height .6s cubic-bezier(.34,1.25,.64,1),
+    padding .55s var(--page-easing), border-radius .5s var(--page-easing) |
+| html[data-device] #m-tabbar, html[data-device] #notice-dock .now-notice, html[data-device] #m-tabbar * | transition = none !important · animation = none !important |
 
-실제 앱의 첨부 대상은 텍스트 기반 문서·코드 파일입니다. 원본 데모에 있는 사진·이미지 첨부 예시는 현재 앱의 허용 범위를 넓히는 사양이 아닙니다. 첨부가 처리 중이거나 지원하지 않으면 상태와 이유를 표시합니다.
+키프레임 이름
 
-파일 드롭 안내 면, 전송 대기, 요청 제한, 인증·네트워크 오류는 현재 테마에서 읽을 수 있어야 합니다. 입력 중인 텍스트와 첨부를 오류 때문에 임의로 지우지 않습니다. Enter는 전송, Shift+Enter는 줄바꿈이며 한글 조합 중 Enter를 구분합니다.
-
-## 서버 업데이터·모니터링·일일 보고
-
-서버 홈은 계정·앱 아이콘·배포 프로젝트를 유지하며 그 아래 운영 중인 웹페이지와 일일 보고를 배치합니다. 첨부 데모에 빠져 있는 프로젝트와 앱 아이콘을 제거하는 사양이 아닙니다.
-
-| 영역 | 내용 |
-| --- | --- |
-| 앱·프로젝트 | 실행·정지·로그·업데이트·프로젝트 관리 |
-| 운영 중인 웹페이지 | 서비스 이름·주소·정상/느림/응답 없음·응답 시간 |
-| 보기 | 목록/격자 전환, 전체 확인, 개별 다시 확인 |
-| 서비스 관리 | 이름·주소 입력으로 등록, 삭제 의도 확인 |
-| 모니터링 설정 | 점검 사용, 일일 보고 사용, 보고 시각 |
-| 일일 보고 | 날짜·전송 상태·요약 배지, 펼쳐서 서비스별 상세 |
-
-서비스는 사용자가 붙인 이름을 기준으로 구역을 나눕니다. 긴 추측 문단을 반복하지 않고 확인된 상태·문제·필요한 조치 위주로 요약합니다. 일시적인 연결 끊김은 약 5분 뒤 재확인하고 계속 실패하는 경우 장애 알림 대상으로 처리합니다.
-
-예시 보고 형식은 “서비스명 / 상태 / 응답 시간 / 확인된 문제”입니다. 로그가 없으면 원인을 확정하지 않습니다. 데모의 임의 응답 시간과 난수 장애는 화면 동작을 보여주기 위한 샘플이며 실제 서비스 건강 상태가 아닙니다.
-
-목록/격자 전환은 항목의 이전·이후 위치를 이어 주고, 서비스 추가 양식과 설정 팝오버는 부드럽게 펼칩니다. 일일 보고는 제목 행의 펼침 상태와 화살표 방향을 함께 바꿉니다.
-
-## 화면 모드 설정과 테마 토글
-
-설정 → 런처의 첫 번째 행에 “화면 모드 | 다크 모드” 또는 “화면 모드 | 라이트 모드”를 표시합니다. 왼쪽 모드명은 기존 글자가 위로 나가고 새 글자가 아래에서 들어오는 280ms 전환을 사용합니다.
-
-오른쪽 토글은 다른 설정 스위치와 같은 45×26px 알약형입니다. 왼쪽 해는 라이트, 오른쪽 달은 다크를 뜻합니다. 활성 아이콘 뒤의 원형 손잡이가 이동하며 아이콘 중심과 맞춥니다.
-
-| 상태 | 표현 |
-| --- | --- |
-| 다크 | 노란 달 `#FFD84D`, 은은한 글로우, 반짝이는 별 |
-| 라이트 | 주황 해 `#FF8A2B`, 회전하는 광선과 글로우 |
-| 비활성 아이콘 | 회색·낮은 강조 |
-| 전환 | 550ms 스프링 손잡이 이동과 600ms 클릭 파동 |
-| 접근성 | role=switch, aria-checked=true가 다크, 키보드 포커스, 모션 줄이기 |
-
-원본 HTML의 토글은 84×48px로 크게 보여주는 데모입니다. 실제 설정에 배치할 때는 45×26px를 사용합니다. 해 광선은 9초 회전, 글로우는 해 2.4초·달 2.8초, 별은 2.2초 주기입니다.
-
-선택은 저장하고 홈·설정·파일·미디어·AI·메일·서버·터미널·확인창에 함께 적용합니다. 테마 전환은 글자색·배경·테두리·상태색을 세트로 적용하며, 단순 색상 반전으로 처리하지 않습니다.
-
-## 모션의 공통 규칙
-
-모션의 목적은 위치 관계와 상태 변화를 이해시키는 것입니다. 페이지·영역·항목 효과를 무조건 겹치지 않으며, 파일 목록에서는 영역 단위 전환을 우선합니다.
-
-| 이름 | 값·용도 |
-| --- | --- |
-| 부드러운 감속 | cubic-bezier(.22, 1, .36, 1): 페이지·내용 이동 |
-| 스프링 | cubic-bezier(.34, 1.56, .64, 1): 타일·선택 링·팝오버 |
-| 일반 컨트롤 | 150ms ease-out |
-
-| 대상 | 시작 → 종료 | 시간·지연 |
-| --- | --- | --- |
-| 일반 페이지 퇴장 | opacity 1→0, 위 10px, scale .985, blur 4px | 300ms |
-| 일반 페이지 진입 | 아래 18px, scale .985, blur 6px → 제자리 | 550ms, 260ms 지연 |
-| 앱 아이콘 등장 | scale .6, 아래 14px, 투명 → 제자리 | 600ms, 첫 100ms + 항목마다 55ms |
-| 앱 타일 호버 | 위 6px, scale 1.04, 내부 glyph 1.1 | 450ms 스프링 |
-| 눌림 | scale .96 | 컨트롤별 짧은 전환 |
-| NAS 선택 링 | scale .88, 투명 → 1, 불투명 | 400ms 스프링 |
-| 파일 스테이션 사이드바 | 왼쪽 28px → 제자리, 투명→불투명 | 500ms |
-| 파일 영역 진입 | 중앙 scale .94 → 1 | 600ms, 120ms 지연 |
-| 폴더 이동 | 파일 영역 크로스페이드, scale .985 → 1 | 300ms |
-| 초기 설정 단계 | 이동 방향에 따른 가로 이동·페이드 | 퇴장 300ms, 진입 450ms |
-| 대화상자 | 아래 6px → 제자리, 배경 딤 분리 | 190ms |
-| 간단한 업데이트 알림 | 아래 12px·scale .97 → 제자리 | 진입 350ms, 퇴장 180ms |
-| 터미널 진입 | 헤더·탭 아래 14px, 카드 scale .97 | 600~700ms, 카드 150ms 지연 |
-| 저장된 연결 팝오버 | scale .9·위 8px → 제자리, 행 순차 | 500ms 스프링, 행 450ms |
-| 서버 보기 전환 | 이전 좌표에서 새 위치로 이동 | 데모 550ms, 항목마다 35ms 지연 |
-
-파일 스테이션 진입에서는 공통 페이지 블러·위 이동과 파일별 55ms 순차 효과를 함께 쓰지 않습니다. 제목·경로·선택 툴바·하단 항목 수를 고정하고 사이드바와 파일 영역만 움직입니다.
-
-진행 중인 전환의 중복 입력은 막거나 기존 모션을 취소해 겹침을 정리합니다. 원본 모션 데모의 오래된 계정 생성 안내 5단계는 연출 참고이며, 현재 최초 설정 순서는 앞 절을 따릅니다.
-
-## 반응형·접근성·확인 항목
-
-모든 주요 화면은 창 크기에 맞춰 줄바꿈하거나 한 열로 전환합니다. 본문 최소 너비는 340px이며 폼·팝오버는 창 안에 들어오도록 최대 크기를 제한합니다. 큰 화면에서만 맞는 고정 좌표를 사용하지 않습니다.
-
-| 화면 | 좁은 화면의 방향 |
-| --- | --- |
-| 로그인 | 좌우 구조를 세로로 배치 |
-| 파일 스테이션 | 탐색 폭과 툴바를 조절, 경로는 스크롤·말줄임 |
-| 음악·영상 | 재생 영역과 목록을 세로로 쌓기 |
-| AI | 사이드바를 접고 대화 영역 우선 |
-| 서버 | 카드 열 수를 줄이고 제어 버튼 줄바꿈 |
-| 알림 | 화면 폭에서 안전 여백을 뺀 폭 사용 |
-
-모션 줄이기를 선택하면 확대·이동·반복 글로우를 멈추거나 즉시 전환합니다. 키보드 포커스, 버튼 이름, 선택·펼침 상태, 오류 안내를 제공하고 색만으로 상태를 구분하지 않습니다. 스크롤바를 숨기는 경우에도 휠·트랙패드·키보드 스크롤은 유지합니다.
-
-검토할 때는 두 테마, 일반·호버·선택·비활성·로딩·오류·빈 상태, 긴 이름·여러 파일, 작은 창·고배율 모니터를 함께 확인합니다. 작은 글자는 배경과 최소 4.5:1 대비를 목표로 합니다. 현재 알림·팝업 22개 표본은 두 테마에서 별도 점검했습니다. 이것이 모든 화면·상태의 자동 접근성 인증을 뜻하지는 않습니다.
-
-메일은 현재 앱의 추가 화면으로, 목록·읽기·전체 작성·작은 답장·확대/닫기 버튼을 공통 테마로 맞춥니다. 영상 플레이어는 왼쪽 위 홈 이동, 폴더별 목록, 자막·볼륨·전체화면과 로딩 상태를 갖습니다. 이번 첨부에는 메일·영상 전용 데모가 없어 공통 규칙과 앱 코드를 기준으로 설명합니다.
-
-## 원본 자료와 유지보수
-
-통합에 사용한 원본은 아래 10종, HTML·Markdown 20개입니다. 원본 데모는 HTML 가이드에 내장되어 있어 원래 파일 경로가 없어도 열 수 있습니다.
-
-| 자료 | 읽을 내용 |
-| --- | --- |
-| `sonac launcher · AI 채팅.html` / `.md` | 대화 목록·입력·첨부·생성 상태 |
-| `sonac launcher · 모션 스펙.html` / `.md` | 페이지·아이콘·탐색·초기 안내 모션 |
-| `sonac launcher · 터미널.html` / `.md` | 세션·명령·저장된 연결 |
-| `sonac launcher · 파일 스테이션 툴바.html` / `.md` | 선택 작업·도움말·우클릭 메뉴 |
-| `sonac launcher 운영 중인 웹페이지 + 일일 보고.html` / `.md` | 서비스 카드·설정·보고 펼침 |
-| `sonac-launcher-icons.html` / `.md` | SVG 형태·타일 색·상단 도구 |
-| `sonac-launcher-music-nowbar.html` / `.md` | 재생 알림·펼침·여러 알림 전환 |
-| `sonac-launcher-music-page.html` / `.md` | 현재 재생·앨범/곡 목록 |
-| `sonac-launcher-setup.html` / `.md` | 초기 설정 카드·단계 진행 |
-| `theme-toggle.html` / `.md` | 해·달·글로우·파동 |
-
-현재 구현을 확인한 프로젝트 파일: `src/ui/styles/style.css`, `src/ui/index.html`, `src/ui/app.js`, `src/ui/shared/icons.js`, `src/ui/workspace/workspace-ui.js`, `src/ui/shared/notice-dock.js`, `src/ui/terminal/terminal-ui.mjs`, `src/ui/mail/mail-ui.js`, `src/server/server-reports.js`.
-
-문서 우선순위는 이후 확정한 사용자 변경 → 현재 앱 구현 → 원본 디자인 참고 순입니다. 데모를 수정해도 앱의 기능 구현이 자동으로 바뀌지 않으므로 실제 적용 시 두 파일을 함께 갱신합니다.
+`tile-in`, `page-out`, `page-in`, `browser-sidebar-in`, `browser-files-in`, `browser-folder-in`, `fade-out`, `signin-spin`, `signin-loading-in`, `tile-selection-in`, `panel-in`, `fade-in`, `transfer-progress`, `notice-icon-in`, `notice-label-in`, `update-in`, `update-out`, `terminal-rise`, `terminal-tab-in`, `terminal-card-in`, `terminal-panel-in`, `selection-bump`, `file-icon-pop`, `file-menu-in`, `file-menu-out`, `file-menu-item`, `usage-rise`, `usage-pop`, `usage-draw`, `server-live-ring`, `server-check-pulse`, `server-site-in`, `server-site-out`, `server-report-in`, `music-bars`, `ai-writing`, `music-cover-pop`, `music-list-in`, `setup-tile`, `setup-notice`, `setup-notice-content`, `mail-sidebar-in`, `mail-list-in`, `mail-reading-in`, `mail-compose-in`, `mail-star-pop`, `mail-rotate`, `mail-sync-line`, `mail-remove`, `appearanceRipple`, `appearanceSpin`, `appearanceGlowSun`, `appearanceGlowMoon`, `appearanceTwinkle`, `ai-task-pulse`
