@@ -4,15 +4,13 @@
 
 NAS 파일, 미디어, 메일, GitHub, 서버 배포를 한곳에서 다루는 **Windows·macOS·Linux 데스크톱 앱**입니다.
 
-### ▶ 화면과 모션 체험하기
+### [▶ 바로 체험하기](https://rednoti.github.io/Sonac_Launcher/sonac-launcher-design.html)
 
-[체험용 HTML 받기](https://github.com/RedNoti/Sonac_Launcher/raw/refs/heads/main/docs/sonac-launcher-design.html)
+링크를 누르면 브라우저에서 바로 화면과 모션을 눌러볼 수 있습니다. 다크·라이트 모드와 데스크톱·iPhone·Galaxy 화면을 비교할 수 있습니다. 예제 데이터만 사용하고 실제 계정·서버에는 연결하지 않습니다.
 
-HTML 파일을 내려받아 브라우저에서 열면 설치 없이 화면과 모션을 눌러볼 수 있습니다. 다크·라이트 모드와 데스크톱·iPhone·Galaxy 화면을 비교할 수 있으며, 인터넷 연결 없이도 작동합니다. 예제 데이터만 사용하고 실제 계정·서버에는 연결하지 않습니다.
+[![소낙 런처 움직이는 UI 미리보기](docs/previews/ui-motion.gif)](https://rednoti.github.io/Sonac_Launcher/sonac-launcher-design.html)
 
-[![소낙 런처 움직이는 UI 미리보기](docs/previews/ui-motion.gif)](docs/sonac-launcher-design.html)
-
-*GIF는 이전 버전의 동작 예시입니다. 현재 화면은 체험용 HTML에서 확인하세요.*
+*GIF는 이전 버전의 동작 예시입니다. 현재 화면은 바로 체험하기에서 확인하세요.*
 
 [설치 파일 받기](https://github.com/RedNoti/Sonac_Launcher/releases/latest) · [디자인 명세](docs/sonac-launcher-design.md) · [상세 사용법](GUIDE.md)
 

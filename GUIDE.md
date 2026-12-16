@@ -1,6 +1,6 @@
 # 소낙 런처 사용 안내
 
-[소개와 설치 파일](README.md) · [화면·모션 가이드](docs/sonac-launcher-design.html) · [디자인 명세](docs/sonac-launcher-design.md)
+[소개와 설치 파일](README.md) · [화면·모션 가이드](https://rednoti.github.io/Sonac_Launcher/sonac-launcher-design.html) · [디자인 명세](docs/sonac-launcher-design.md)
 
 ## 설치와 업데이트
 
@@ -79,6 +79,6 @@ AI에는 지원되는 문서·코드 파일을 첨부할 수 있습니다. 수�
 
 ## 화면과 체험 가이드
 
-**설정 → 런처 → 화면 모드**에서 라이트·다크 모드를 변경합니다. [체험용 HTML](docs/sonac-launcher-design.html)은 내려받아 브라우저에서 열 수 있으며 두 테마와 모바일 배치를 비교할 수 있습니다. 계정·NAS·메일·AI는 예제 데이터입니다.
+**설정 → 런처 → 화면 모드**에서 라이트·다크 모드를 변경합니다. [체험 화면](https://rednoti.github.io/Sonac_Launcher/sonac-launcher-design.html)은 링크를 눌러 브라우저에서 바로 열 수 있으며 두 테마와 모바일 배치를 비교할 수 있습니다. 계정·NAS·메일·AI는 예제 데이터입니다.
 
 실제 배포 앱은 Windows·macOS·Linux용입니다. Android·iOS 설치 앱은 현재 제공하지 않습니다.
