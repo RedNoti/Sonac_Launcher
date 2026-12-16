@@ -203,7 +203,8 @@ function openGroupEditor(group = null, repository = '') {
   groupRepository = repository;
   elements('area-group-form').name.value = group?.name || repository.split('/').at(-1);
   $('area-group-editor-title').textContent = group ? '영역 설정' : '영역 추가';
-  $('area-group-remove').hidden = !group || group.items.length > 0;
+  $('area-group-remove').hidden = !group;
+  $('area-group-remove').disabled = !!group && (state.syncingAll || group.items.some(area => area.running));
   notice('area-group-error');
   $('area-group-editor').showModal();
 }
@@ -241,6 +242,7 @@ function drawAreaFolder(area) {
   }));
   $('area-folder-run').textContent = area.source === 'github' ? '최신 파일 적용' : '지금 동기화';
   $('area-folder-run').disabled = $('area-folder-settings').disabled = running;
+  $('area-folder-remove').disabled = running || !!state.syncingAll;
 }
 
 function repoOptions(select, rows, current = '') {
@@ -420,7 +422,7 @@ function initWorkspace() {
     }, error => notice('area-group-error', error.message, true))();
   });
   $('area-group-remove').addEventListener('click', busy($('area-group-remove'), async () => {
-    await api.areaGroupRemove(groupEditing.id);
+    if (!await api.areaGroupRemove(groupEditing.id)) return;
     $('area-group-editor').close();
     areaAddButton().focus();
   }, error => notice('area-group-error', error.message, true)));
@@ -446,6 +448,14 @@ function initWorkspace() {
     else if (syncSettingsVisible()) $('pick-remote').focus();
     else openSettings('sync');
   });
+  $('area-folder-remove').addEventListener('click', busy($('area-folder-remove'), async () => {
+    const area = syncAreas.find(item => item.id === areaFolderId);
+    if (!area || area.running) return;
+    if (await api.areaRemove(area.id)) {
+      $('area-folder').close();
+      toast('동기화 등록을 해제했습니다. 파일은 유지됩니다.');
+    }
+  }, error => notice('area-folder-error', error.message, true)));
   $('area-folder-run').addEventListener('click', busy($('area-folder-run'), async () => {
     const area = syncAreas.find(item => item.id === areaFolderId);
     if (!area || area.running) return;

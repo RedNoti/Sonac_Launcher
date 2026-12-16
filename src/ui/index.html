@@ -660,7 +660,10 @@
               </select>
             </label>
             <p class="notice" id="settings-error" role="alert" hidden></p>
-            <footer class="settings-actions"><button type="submit" class="primary">폴더 설정 저장</button></footer>
+            <footer class="settings-actions">
+              <button id="settings-sync-remove" type="button" class="danger" hidden>기본 동기화 해제</button>
+              <button type="submit" class="primary">폴더 설정 저장</button>
+            </footer>
           </form>
         </div>
       </section>
@@ -838,7 +841,9 @@
     <p id="area-folder-count" class="work-meta"></p>
     <ul id="area-folder-files" class="area-files" aria-label="동기화된 파일" hidden></ul>
     <p id="area-folder-error" class="notice" role="alert" hidden></p>
+    <p class="work-meta">동기화를 해제해도 PC와 원격 저장소의 파일은 유지됩니다.</p>
     <footer class="dialog-actions">
+      <button id="area-folder-remove" class="danger" type="button">동기화 해제</button>
       <button id="area-folder-settings">설정</button>
       <button id="area-folder-run" class="primary">지금 동기화</button>
     </footer>
@@ -868,7 +873,7 @@
       <label id="area-auto" class="check"><input name="automatic" type="checkbox">자동 동기화</label>
       <p id="area-error" class="notice" role="alert" hidden></p>
       <footer class="dialog-actions">
-        <button type="button" id="area-remove" class="danger" hidden>항목 삭제</button>
+        <button type="button" id="area-remove" class="danger" hidden>동기화 해제</button>
         <button type="submit" class="primary">저장</button>
       </footer>
     </form>

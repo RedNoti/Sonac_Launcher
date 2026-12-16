@@ -1754,6 +1754,8 @@ function drawSettings() {
   $('settings-extract-destination').value = state.extractInPlace ? 'here' : 'folder';
   $('account-writes').checked = !!settings?.remoteWrites;
   $('settings-auto-sync').checked = !!settings?.automatic;
+  $('settings-sync-remove').hidden = !settings?.remote && !settings?.local;
+  $('settings-sync-remove').disabled = !!(state.syncingAll || state.sync?.running || state.sync?.checking);
   for (const id of ['settings-media-nav', 'settings-sync-nav', 'nas-account-row', 'github-account-row', 'nas-write-setting',
     'account-github-open', 'account-switch', 'logout-button']) $(id).hidden = !connected;
   $('settings-server-logout').hidden = !state.aiEmail;
@@ -4003,6 +4005,14 @@ const uninstallMac = $('uninstall-mac');
 uninstallMac.addEventListener('click', busy(uninstallMac, () => api.uninstallMac(), error => toast(error.message)));
 $('settings-back').addEventListener('click', () => navigate(closeSettings));
 const reportSettings = error => notice('account-error', error.message, true);
+$('settings-sync-remove').addEventListener('click', busy($('settings-sync-remove'), async () => {
+  notice('settings-error');
+  if (!await api.areaRemove('base')) return;
+  const form = elements('settings-form');
+  form.remote.value = form.local.value = '';
+  $('pick-remote').focus();
+  toast('기본 동기화 등록을 해제했습니다. 파일은 유지됩니다.');
+}, error => notice('settings-error', error.message, true)));
 $('settings-appearance').addEventListener('click',busy($('settings-appearance'),async()=>{
   apply(await api.setPreference('lightMode',!state.lightMode));
   const toggle = $('settings-appearance');

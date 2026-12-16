@@ -21,7 +21,7 @@
   ];
   const areas = ['문서','코드','미디어','작업 폴더'].map((name,i)=>({id:'area-'+i,groupId:'group-'+i,name,source:'nas',remote:'/Shared/'+name,local:'/demo/'+name,
     last:{downloaded:4,skipped:2,fileCount:6,files:['README.md','main.py'],checkedAt:now,errors:0}}));
-  let session = { versionLabel:'a0.5.9 · 디자인 데모', usageMode:'both', usageFeatures:['nas','mail','server'], device:'데모 기기',
+  let session = { versionLabel:'a0.5.9.1 · 디자인 데모', usageMode:'both', usageFeatures:['nas','mail','server'], device:'데모 기기',
     profile,nasProfiles:[profile],connected:true,connecting:false,nasAdmin:{admin:true,resources:true,logs:true,storage:true},
     runningAreas:[],lightMode:false,aiEmail:'demo@example.test',syncConflictPolicy:'ask',serverRemembered:true,serverUpdaterAccount:server,
     settings:{remote:'/Shared',local:'/demo',automatic:false,interval:5,areas,syncGroups:areas.map((a,i)=>({id:'group-'+i,name:a.name})),
@@ -37,6 +37,14 @@
     browserPreview:true,platform:'darwin',state:async()=>session,onState:fn=>listeners.state=fn,onAiText:fn=>listeners.text=fn,onAiPhase:fn=>listeners.phase=fn,
     onSyncProgress:fn=>listeners.sync=fn,onTransfer:fn=>listeners.transfer=fn,
     setPreference:async(name,value)=>name==='automaticSync'?emit({settings:{...session.settings,automatic:value}}):emit({[name]:value}),
+    areaRemove:async id=>{
+      const settings=id==='base'?{...session.settings,remote:'',local:'',automatic:false,last:null}
+        :{...session.settings,areas:session.settings.areas.filter(area=>area.id!==id)};
+      emit({settings,...id==='base'?{sync:null}:{}});return true;
+    },
+    areaGroupRemove:async id=>{
+      emit({settings:{...session.settings,areas:session.settings.areas.filter(area=>area.groupId!==id),syncGroups:session.settings.syncGroups.filter(group=>group.id!==id)}});return true;
+    },
     remoteWrites:async value=>emit({settings:{...session.settings,remoteWrites:value}}),
     setUsageMode:async(value,preparing)=>preparing?session:emit({usageMode:Array.isArray(value)?value.includes('nas')?'both':'server':value,usageFeatures:Array.isArray(value)?value:session.usageFeatures}),
     login:async()=>{emit({connecting:true});await wait(700);return emit({connected:true,connecting:false});},

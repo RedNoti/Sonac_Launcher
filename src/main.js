@@ -841,6 +841,70 @@ function groupById(settings, id) {
   return group;
 }
 
+async function removeSyncRegistration(connection, kind, id) {
+  const settings = workspace(connection);
+  const base = kind === 'area' && id === 'base';
+  const group = kind === 'group' ? groupById(settings, id) : null;
+  const targets = group ? settings.areas.filter(area => area.groupId === group.id)
+    : base ? [] : [areaById(connection, id)];
+  if (base && !settings.remote && !settings.local) return false;
+  const paths = [settings.remote, settings.local];
+  const check = () => {
+    connection.abort.signal.throwIfAborted();
+    if (connection.syncingAll || (base && (syncJob || layoutJob || configuring)) || targets.some(area => areaJobs.has(area.id))) {
+      throw new Error('동기화나 설정 저장이 끝난 뒤 등록을 해제하세요.');
+    }
+    if (base ? settings.remote !== paths[0] || settings.local !== paths[1]
+      : targets.some(area => !settings.areas.includes(area)) || group &&
+        (!settings.syncGroups.includes(group) || settings.areas.filter(area => area.groupId === group.id).length !== targets.length)) {
+      throw new Error('동기화 설정이 변경됐습니다. 다시 확인하세요.');
+    }
+  };
+  check();
+  const name = base ? '기본 동기화' : group ? group.name + ' 영역' : targets[0].name;
+  if (!await confirmChange(connection, {
+    title: group ? '동기화 영역 삭제' : '동기화 등록 해제',
+    message: name + (group && targets.length ? '과 안의 동기화 항목 ' + targets.length + '개를 삭제할까요?' : ' 등록을 해제할까요?'),
+    detail: '동기화 설정만 삭제합니다. PC와 NAS·GitHub의 실제 폴더와 파일은 유지됩니다.', action: '삭제'
+  })) return false;
+  check();
+  const previousAreas = settings.areas, previousGroups = settings.syncGroups;
+  const baseKeys = ['remote', 'local', 'automatic', 'last', 'integrityKey', 'integrityRevision'];
+  const previousBase = Object.fromEntries(baseKeys.filter(key => Object.hasOwn(settings, key)).map(key => [key, settings[key]]));
+  const previousSync = connection.sync;
+  if (base) {
+    configuring = true;
+    Object.assign(settings, { remote: '', local: '', automatic: false, last: null });
+    delete settings.integrityKey;
+    delete settings.integrityRevision;
+    connection.sync = null;
+  } else {
+    settings.areas = settings.areas.filter(area => !targets.includes(area));
+    if (group) settings.syncGroups = settings.syncGroups.filter(item => item !== group);
+  }
+  const nextAreas = settings.areas, nextGroups = settings.syncGroups;
+  try {
+    await persist();
+  } catch (error) {
+    if (base) {
+      for (const key of baseKeys) delete settings[key];
+      Object.assign(settings, previousBase);
+      connection.sync = previousSync;
+    } else {
+      if (settings.areas === nextAreas) settings.areas = previousAreas;
+      if (settings.syncGroups === nextGroups) settings.syncGroups = previousGroups;
+    }
+    throw error;
+  } finally {
+    if (base) configuring = false;
+    scheduleSync();
+    scheduleAreas();
+  }
+  installTray();
+  publish();
+  return true;
+}
+
 function folderKey(value) {
   const resolved = path.resolve(value).normalize('NFC');
   return process.platform === 'linux' ? resolved : resolved.toLowerCase();
@@ -2410,14 +2474,7 @@ function registerHandlers() {
     await persist();
     publish();
   });
-  bind('areaGroupRemove', async id => {
-    const settings = workspace(needConnection());
-    const group = groupById(settings, id);
-    if (settings.areas.some(area => area.groupId === group.id)) throw new Error('영역의 동기화 항목을 먼저 이동하거나 삭제하세요.');
-    settings.syncGroups = settings.syncGroups.filter(item => item !== group);
-    await persist();
-    publish();
-  });
+  bind('areaGroupRemove', id => removeSyncRegistration(needConnection(), 'group', id));
   bind('areaSave', async input => {
     const connection = needConnection();
     const settings = workspace(connection);
@@ -2471,23 +2528,7 @@ function registerHandlers() {
     scheduleAreas();
     if (isAutomaticSyncArea(area) && current === connection && settings.areas.includes(area)) void runArea(connection, area);
   });
-  bind('areaRemove', async id => {
-    const connection = needConnection();
-    const area = areaById(connection, id);
-    if (areaJobs.has(id)) throw new Error('동기화가 끝난 뒤 영역을 삭제하세요.');
-    const settings = workspace(connection);
-    if (!await confirmChange(connection, {
-      title: '동기화 항목 삭제', message: area.name + ' 항목을 삭제할까요?',
-      detail: '이 PC에 저장된 파일은 유지됩니다.', action: '삭제'
-    })) return false;
-    if (!settings.areas.includes(area) || areaJobs.has(id)) throw new Error('항목 상태가 변경됐습니다. 다시 시도하세요.');
-    settings.areas = settings.areas.filter(item => item !== area);
-    await persist();
-    installTray();
-    scheduleAreas();
-    return true;
-    publish();
-  });
+  bind('areaRemove', id => removeSyncRegistration(needConnection(), 'area', id));
   bind('areaRun', async id => {
     const connection = needConnection();
     const area = areaById(connection, id);
