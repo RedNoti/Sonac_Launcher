@@ -21,7 +21,7 @@
   ];
   const areas = ['문서','코드','미디어','작업 폴더'].map((name,i)=>({id:'area-'+i,groupId:'group-'+i,name,source:'nas',remote:'/Shared/'+name,local:'/demo/'+name,
     last:{downloaded:4,skipped:2,fileCount:6,files:['README.md','main.py'],checkedAt:now,errors:0}}));
-  let session = { versionLabel:'a0.5.9.2 · 디자인 데모', usageMode:'both', usageFeatures:['nas','mail','server'], device:'데모 기기',
+  let session = { versionLabel:'a0.5.9.3 · 디자인 데모', usageMode:'both', usageFeatures:['nas','mail','server'], device:'데모 기기',
     profile,nasProfiles:[profile],connected:true,connecting:false,nasAdmin:{admin:true,resources:true,logs:true,storage:true},
     runningAreas:[],lightMode:false,aiEmail:'demo@example.test',syncConflictPolicy:'ask',serverRemembered:true,serverUpdaterAccount:server,
     settings:{remote:'/Shared',local:'/demo',automatic:false,interval:5,areas,syncGroups:areas.map((a,i)=>({id:'group-'+i,name:a.name})),

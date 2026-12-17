@@ -1865,6 +1865,15 @@ tr.file-drop-target > td { background: var(--selection); }
 .usage-step h1 { font-size: 40px; line-height: 1.2; letter-spacing: -1.5px; }
 .usage-account h1, .usage-address h1 { font-size: 34px; }
 .usage-step > p { margin: 12px 0 0; font-size: 16px; line-height: 1.55; color: var(--muted); }
+.usage-card[data-stage="done"] { height: min(640px, calc(100dvh - var(--titlebar-height, 0px) - 40px)); }
+.usage-step.usage-complete { justify-content: flex-start; padding-block: 24px; overflow-y: auto; }
+.usage-complete .usage-check { width: 44px; height: 44px; margin-bottom: 12px; }
+.usage-complete h1 { font-size: clamp(24px, 3vw, 32px); }
+.usage-complete > p { font-size: 14px; }
+.usage-beta-notice { width: 100%; margin-top: 18px; padding: 18px; text-align: left; border: 1px solid var(--line); border-radius: 16px; background: var(--recessed); }
+.usage-beta-notice h2 { font-size: 16px; color: var(--warning); margin-bottom: 10px; }
+.usage-beta-notice p { font-size: 14px; line-height: 1.6; }
+.usage-beta-notice p + p { margin-top: 10px; }
 .usage-logo { width: 64px; height: 64px; border-radius: 20px; margin-bottom: 22px; }
 .usage-options { margin-top: 30px; gap: 10px; width: min(100%, 380px); grid-template-columns: repeat(3, minmax(0, 1fr)); justify-items: center; }
 .usage-select-all { display:flex;align-items:center;gap:9px;margin-top:22px;color:var(--muted);font-size:14px;cursor:pointer; }

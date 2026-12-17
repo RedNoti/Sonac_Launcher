@@ -400,7 +400,7 @@ function drawUsage() {
   const flow = usageFlow();
   const busy = usageMoving || usageSaving || loginPending || serverLoginPending;
   $('usage-form').dataset.stage = stage;
-  $('usage-summary').textContent = '시작을 눌러 시작해보세요';
+  $('usage-summary').textContent = '아래 안내를 확인한 후 시작을 눌러 주세요.';
   $('usage-prev').hidden = ['welcome','done'].includes(stage);
   $('usage-prev').disabled = busy;
   $('usage-close').hidden = !editingUsage || stage === 'done';
