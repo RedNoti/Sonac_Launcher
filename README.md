@@ -6,7 +6,8 @@ NAS 파일, 미디어, 메일, GitHub, 서버 배포를 한곳에서 다루는 *
 
 ### [▶ 바로 체험하기](https://rednoti.github.io/Sonac_Launcher/sonac-launcher-design.html)
 
-링크를 누르면 브라우저에서 바로 화면과 모션을 눌러볼 수 있습니다. 다크·라이트 모드와 데스크톱·iPhone·Galaxy 화면을 비교할 수 있습니다. 예제 데이터만 사용하고 실제 계정·서버에는 연결하지 않습니다.
+링크를 누르면 브라우저에서 바로 화면과 모션을 눌러볼 수 있습니다. 
+다크·라이트 모드와 데스크톱·iPhone·Galaxy 화면을 비교할 수 있습니다. 예제 데이터만 사용하고 실제 계정·서버에는 연결하지 않습니다.
 
 [![소낙 런처 a0.5.9.2 UI와 애니메이션 미리보기](docs/previews/ui-motion.gif)](https://rednoti.github.io/Sonac_Launcher/sonac-launcher-design.html)
 
