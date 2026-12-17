@@ -12,6 +12,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (dynamicLabel) { dynamicLabel.hidden = true; button.append(dynamicLabel); }
     button.classList.add('sonac-back');
   }
+  for (const button of document.querySelectorAll('button.close, #nas-admin-close')) {
+    if (button.textContent.trim() === '×') button.replaceChildren(icon('close'));
+  }
   const selector = '.notice,.work-meta,.work-empty,[role="status"],#ai-status,#mail-status,#mail-nas-status,#mail-send-status,#video-loading,.media-loading,.nas-admin-loading p';
   const loading = /(?:불러오[는고]|읽는|준비하는|준비|연결|확인|분석|로딩|처리|저장|수신|동기화|읽는).*중(?:…|\.{3})?$/u;
   function update(element) {

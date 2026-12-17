@@ -173,7 +173,9 @@ async function downloadFile(store, row, destination, { signal, replace = false, 
         await fs.link(temp, destination);
       } catch (error) {
         if (error.code === 'EEXIST') return false;
-        if (!row.sha256 && ['ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EPERM'].includes(error.code)) {
+        // Removable/network volumes may reject hard links, including EISDIR on
+        // Windows. The complete temp file has already passed size/hash checks.
+        if (['ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EPERM', 'EACCES', 'EINVAL', 'EISDIR'].includes(error.code)) {
           try {
             await fs.copyFile(temp, destination, require('node:fs').constants.COPYFILE_EXCL);
           } catch (copyError) {
