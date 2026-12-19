@@ -1408,19 +1408,21 @@ function drawUpdateNowBar(phase, tag, percent) {
   updateNotice.show();
   const downloading = phase === 'downloading';
   const applying = restartingUpdate || state.restartingUpdate;
+  const failure = updateButtonError;
+  const waiting = state.updateWaitingForTasks;
   const value = downloading ? Math.min(100, Math.max(0, percent ?? 0)) : 100;
-  const title = tag + (downloading ? ' 다운로드 중' : applying ? ' 업데이트 적용 중…' : ' 업데이트 준비 완료');
+  const title = failure ? '업데이트 중단 · 다시 시도해 주세요' : tag + (downloading ? ' 다운로드 중' : waiting ? ' 파일 작업 종료 대기 중…' : applying ? ' 업데이트 적용 중…' : ' 업데이트 준비 완료');
   setNoticeLabel($('update-notice-text'), title);
-  setNoticeIcon($('update-mark'), downloading ? 'downloads' : 'check');
-  updateNowBar.dataset.result = downloading ? '' : 'success';
+  setNoticeIcon($('update-mark'), failure ? 'stop' : downloading ? 'downloads' : 'check');
+  updateNowBar.dataset.result = failure ? 'error' : downloading ? '' : 'success';
   updateNowBar.style.setProperty('--notice-progress', value);
   $('update-percent').textContent = downloading ? value + '%' : '';
   $('update-download-message').textContent = tag;
   $('update-detail-percent').textContent = value + '%';
   $('update-progress').setAttribute('aria-valuenow', value);
   $('update-progress').style.setProperty('--progress', value + '%');
-  $('update-ready-message').textContent = downloading ? '설치 파일을 내려받고 검증합니다.' :
-    applying ? '업데이트를 적용하고 있습니다.' : '다운로드와 검증을 마쳤습니다. 다시 시작하면 새 버전이 적용됩니다.';
+  $('update-ready-message').textContent = failure || (downloading ? '설치 파일을 내려받고 검증합니다.' :
+    waiting ? '진행 중인 파일 작업이 끝나기를 기다리고 있습니다.' : applying ? '업데이트를 적용하고 있습니다.' : '다운로드와 검증을 마쳤습니다. 다시 시작하면 새 버전이 적용됩니다.');
   $('update-restart').hidden = downloading;
   $('update-restart').disabled = applying || state.applyingUpdate || state.connecting;
   updateNotice.fit();
@@ -4074,6 +4076,7 @@ async function requestUpdate(restart = false) {
   try {
     await api.installUpdate(restart);
   } catch (error) {
+    updateButtonError = error.message;
     if (!$('signin-service-status').hidden && !$('signin').hidden) toast(error.message);
     else if (!$('signin').hidden) notice(signinError, error.message);
     else if (settingsOpen) updateButtonError = error.message;

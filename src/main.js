@@ -96,6 +96,7 @@ let updater;
 let update = null;
 let applyingUpdate = false;
 let restartForUpdate = false;
+let updateWaitingForTasks = false;
 const terminalSessions = new Map();
 const terminalTabLimit = 8;
 let terminalView;
@@ -248,6 +249,7 @@ function status() {
     serverAuthError,
     applyingUpdate,
     restartingUpdate: restartForUpdate,
+    updateWaitingForTasks,
     terminalOpen: !!terminalView,
     serverUpdaterAccount: session && serverModeEnabled() ? {
       email: session.email,
@@ -498,7 +500,7 @@ async function monitorNetwork() {
 
 function scheduleSync(immediate = false) {
   clearTimeout(timer);
-  if (!current) return;
+  if (!current || applyingUpdate || quitting) return;
   const settings = workspace();
   if (!settings.remote || !settings.local) return;
   timer = setTimeout(() => { void runSync(); }, immediate ? 150 : settings.interval * 60 * 1000);
@@ -787,6 +789,7 @@ async function renewSession(connection, signal) {
 
 function runSync(manual = false, notify) {
   if (syncJob) return syncJob;
+  if (applyingUpdate || quitting) return Promise.resolve(null);
   if (!current || !workspace().remote || !workspace().local) return Promise.resolve(null);
   if (layoutJob || configuring) {
     scheduleSync();
@@ -794,12 +797,14 @@ function runSync(manual = false, notify) {
   }
   clearTimeout(timer);
   const connection = current;
+  const background = !manual && (connection.backgroundSyncAbort ??= new AbortController());
+  const syncSignal = background ? AbortSignal.any([connection.abort.signal, background.signal]) : connection.abort.signal;
   const settings = workspace(connection);
   connection.sync = { checking: !manual, running: manual, downloaded: 0, skipped: 0, errors: 0, message: '' };
   publish();
   syncJob = syncInFolder(settings.local, async () => {
     try {
-      connection.abort.signal.throwIfAborted();
+      syncSignal.throwIfAborted();
       let counts;
       const files = [];
       let fileCount = 0;
@@ -811,7 +816,7 @@ function runSync(manual = false, notify) {
         const scan = await operate(connection, (store, signal) => {
           files.length = 0;
           fileCount = 0;
-          return scanMissing(store, settings, signal, file);
+          return scanMissing(store, settings, AbortSignal.any([signal, syncSignal]), file);
         });
         if (current !== connection) return null;
         // An explicit replacement preference also applies when no new files
@@ -829,7 +834,7 @@ function runSync(manual = false, notify) {
         counts = await operate(connection, (store, signal) => {
           files.length = 0;
           fileCount = 0;
-          return pullFiles(store, settings, { signal, decide: syncConflictDecision(connection, manual), progress: notify?.progress ?? (() => {}), transfer: notify?.transfer, file, layout(value) { settings.layout = value; } });
+          return pullFiles(store, settings, { signal: AbortSignal.any([signal, syncSignal]), decide: syncConflictDecision(connection, manual), progress: notify?.progress ?? (() => {}), transfer: notify?.transfer, file, layout(value) { settings.layout = value; } });
         });
       }
       if (current !== connection) return null;
@@ -842,6 +847,10 @@ function runSync(manual = false, notify) {
       return result;
     } catch (error) {
       if (current !== connection) return null;
+      if (syncSignal.aborted && background?.signal.aborted) {
+        connection.sync = { ...connection.sync, checking: false, running: false };
+        return null;
+      }
       connection.sync = { ...connection.sync, checking: false, running: false, errors: 1, message: displayError(error) };
       return connection.sync;
     } finally {
@@ -984,8 +993,10 @@ async function githubToken(connection, account) {
 
 function runArea(connection, area, notify, interactive = false) {
   if (areaJobs.has(area.id)) return areaJobs.get(area.id);
+  if (applyingUpdate || quitting) return Promise.resolve(null);
+  const background = !interactive && (connection.backgroundSyncAbort ??= new AbortController());
+  const signal = background ? AbortSignal.any([connection.abort.signal, background.signal]) : connection.abort.signal;
   const job = syncInFolder(area.local, async () => {
-    const signal = connection.abort.signal;
     try {
       signal.throwIfAborted();
       const root = await fs.realpath(area.local);
@@ -998,7 +1009,7 @@ function runArea(connection, area, notify, interactive = false) {
           files = [];
           fileCount = 0;
           return pullFiles(store, area, {
-            signal: activeSignal, decide: syncConflictDecision(connection, interactive), progress: notify?.progress ?? (() => {}), transfer: notify?.transfer, file(name) {
+            signal: AbortSignal.any([activeSignal, signal]), decide: syncConflictDecision(connection, interactive), progress: notify?.progress ?? (() => {}), transfer: notify?.transfer, file(name) {
               fileCount++;
               if (files.length < 300) files.push(name);
             }
@@ -1034,18 +1045,18 @@ function isAutomaticSyncArea(area) {
 
 function scheduleAreas(immediate = false) {
   clearTimeout(areaTimer);
-  if (!current || quitting || !workspace().areas.some(isAutomaticSyncArea)) return;
+  if (!current || applyingUpdate || quitting || !workspace().areas.some(isAutomaticSyncArea)) return;
   areaTimer = setTimeout(() => { void runAutomaticAreas(); }, immediate ? 150 : workspace().interval * 60000);
 }
 
 function runAutomaticAreas() {
   const connection = current;
-  if (!connection || quitting || connection.automaticAreasJob) return;
+  if (!connection || applyingUpdate || quitting || connection.automaticAreasJob) return;
   clearTimeout(areaTimer);
   connection.automaticAreasJob = (async () => {
     const settings = workspace(connection);
     for (const area of [...settings.areas]) {
-      if (current !== connection || quitting) return;
+      if (current !== connection || applyingUpdate || quitting) return;
       if (isAutomaticSyncArea(area) && settings.areas.includes(area) && await runArea(connection, area)) break;
     }
   })().finally(() => {
@@ -2342,6 +2353,13 @@ function registerHandlers() {
     try {
       await updater.prepare();
       if (confirmed !== true || quitting) return;
+      // Automatic NAS sync may run for hours. Pause it through its own signal;
+      // manual uploads, mail and explicit syncs still finish before installation.
+      clearTimeout(timer);
+      clearTimeout(areaTimer);
+      current?.backgroundSyncAbort?.abort(new Error('업데이트를 위해 자동 동기화를 중지했습니다.'));
+      updateWaitingForTasks = true;
+      publish();
       const deadline = new Promise((_, reject) => {
         restartTimeout = setTimeout(() => reject(new Error('동기화 또는 파일 작업이 진행 중입니다. 끝난 뒤 다시 시작하세요.')), 20000);
       });
@@ -2356,8 +2374,12 @@ function registerHandlers() {
       app.quit();
     } finally {
       clearTimeout(restartTimeout);
+      updateWaitingForTasks = false;
       if (!restartForUpdate) {
         applyingUpdate = false;
+        if (current?.backgroundSyncAbort?.signal.aborted) current.backgroundSyncAbort = new AbortController();
+        scheduleSync();
+        scheduleAreas();
         publish();
       }
     }
