@@ -26,3 +26,14 @@ for (const [selection, expected] of [
     if (selection.includes('nas')) assert.deepEqual(slots['usage-address-slot'].fields,inputs);
   });
 }
+
+test('setup holds the next step hidden during the animation delay instead of showing it twice', async () => {
+  let entering;
+  const heading={focus(){}};
+  const steps=[0,1].map(()=>({hidden:false,inert:false,classList:{contains:()=>false},querySelector:()=>heading,animate(_frames,options){if(options.delay)entering=options;return {finished:Promise.resolve(),cancel(){}};}}));
+  const context=vm.createContext({usageMoving:false,usageSaving:false,usageStep:0,drawUsage(){},drawConnectionForm(){},placeUsageAccount(){},matchMedia:()=>({matches:false}),$:()=>({querySelectorAll:()=>steps})});
+  vm.runInContext(source.slice(source.indexOf('async function moveUsageStep('),source.indexOf('async function advanceUsageAccount(')),context);
+  await context.moveUsageStep(1);
+  assert.equal(entering.fill,'backwards');assert(entering.delay>0);
+  assert.equal(steps[0].hidden,true);assert.equal(steps[1].inert,false);
+});

@@ -101,3 +101,47 @@ test('standalone mail persists, receives and sends without a NAS session and kee
   await assert.rejects(handlers.mailSend(id,{to:'recipient@example.test',subject:'Blocked',text:'Hello'}),/다시 로그인/);
  }finally{Object.assign(mail,originals);await fs.rm(dir,{recursive:true,force:true});}
 });
+
+test('bulk read marks only chosen mail, retains IMAP retry flags on failure and leaves POP on the PC',async()=>{
+ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'sonac-mail-read-all-'));
+ const original={testAccount:mail.testAccount,syncAccount:mail.syncAccount,markMessagesRead:mail.markMessagesRead};
+ const handlers={};let fail=true,marked=[];
+ try{
+  mail.testAccount=async()=>[];
+  mail.syncAccount=async()=>({folders:[],downloadedFolders:['INBOX'],retain:true,messages:[1,2,3].map(n=>({id:String(n),uid:n,validity:'1',folder:'INBOX',read:false,text:'body'}))});
+  mail.markMessagesRead=async(_config,chosen)=>{marked=chosen.map(m=>m.id);if(fail)throw Error('offline');};
+  require('../src/mail/mail-handlers').registerMailHandlers({bind:(n,f)=>handlers[n]=f,needConnection:()=>({profile:{provider:'mail',url:'local://mail',user:'local'}}),dataDirectory:()=>dir,safeStorage:{},seal:async()=> 'sealed',unseal:async()=>({password:'test'})});
+  const ticket=await handlers.mailTest({protocol:'imap',email:'me@example.test',password:'test',host:'localhost',port:993});
+  const {selected:id}=await handlers.mailAdd(ticket.ticket);await handlers.mailSync(id);
+  const failed=await handlers.mailAction(id,['1','2'],'read');
+  assert.deepEqual(marked,['1','2']);assert.equal(failed.readSyncError,'offline');
+  assert.equal(failed.accounts[0].count,1);assert.equal(failed.messages.find(m=>m.id==='3').read,false);
+  assert(failed.messages.filter(m=>m.id!=='3').every(m=>m.read&&m.pendingRead));
+  fail=false;const done=await handlers.mailAction(id,['1','2'],'read');
+  assert(done.messages.filter(m=>m.id!=='3').every(m=>m.read&&!m.pendingRead));
+  const pop=await handlers.mailTest({protocol:'pop3',email:'pop@example.test',password:'test',host:'localhost',port:995});
+  const p=await handlers.mailAdd(pop.ticket);await handlers.mailSync(p.selected);marked=[];
+  const local=await handlers.mailAction(p.selected,['1','2','3'],'read');assert.equal(local.accounts.find(a=>a.id===p.selected).count,0);assert.deepEqual(marked,[]);
+ }finally{Object.assign(mail,original);await fs.rm(dir,{recursive:true,force:true});}
+});
+
+test('IMAP bulk reads group UIDs by folder, check mailbox identity, and retry older cached mail',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const calls=[];let validity='7';
+ class FakeImap {
+  on(){} async connect(){} async logout(){}
+  async mailboxOpen(folder){calls.push(['open',folder]);return {uidValidity:validity,exists:0};}
+  async messageFlagsAdd(ids,flags,options){calls.push(['flags',Array.from(ids),Array.from(flags),options.uid]);}
+  async list(){return [{path:'INBOX',name:'Inbox',flags:new Set()}];}
+ }
+ const context={module:{exports:{}},exports:{},Buffer,require:name=>name==='imapflow'?{ImapFlow:FakeImap}:require(name)};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../src/mail/mail-service'),'utf8'),context);
+ const service=context.module.exports,c={protocol:'imap'},messages=[{folder:'INBOX',uid:1,validity:'7'},{folder:'INBOX',uid:2,validity:'7'},{folder:'Archive',uid:3,validity:'7'}];
+ await service.markMessagesRead(c,messages);
+ assert.deepEqual(calls,[['open','INBOX'],['flags',[1,2],['\\Seen'],true],['open','Archive'],['flags',[3],['\\Seen'],true]]);
+ calls.length=0;validity='8';await assert.rejects(service.markMessagesRead(c,messages),/메일함이 변경/);assert.equal(calls.length,1);
+ calls.length=0;validity='7';const old={...messages[0],id:'old',pendingRead:true};
+ await service.syncAccount(c,{messages:[old]},'INBOX');
+ assert(calls.some(call=>call[0]==='flags'&&call[1].includes(1)));assert.equal(old.pendingRead,undefined);
+});

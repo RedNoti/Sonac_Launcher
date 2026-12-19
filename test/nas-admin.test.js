@@ -69,3 +69,14 @@ test('missing metrics remain unknown and malformed data is not reported as an em
   data = {};
   for (const kind of ['resources', 'logs', 'storage']) await assert.rejects(api.read(kind), /응답 형식/);
 });
+
+test('temporary identity failures remain retryable instead of becoming a non-admin verdict', async () => {
+  let online = false;
+  const api = createNasAdmin({ user: 'operator', discover: async () => info, call: async () => {
+    if (!online) throw new Error('temporary NAS timeout');
+    return { Session: { is_admin: true } };
+  } });
+  await assert.rejects(api.capabilities(), /temporary NAS timeout/);
+  online = true;
+  assert.equal((await api.capabilities()).admin, true);
+});

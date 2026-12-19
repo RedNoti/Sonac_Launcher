@@ -91,7 +91,7 @@ function drawCommands(category = commandCategory) {
     categoryLabel.textContent = item.category ? item.category + ' · ' + kind : kind;
     details.append(name, categoryLabel);
     insert.append(avatar, details);
-    insert.title = item.command;
+    insert.title = item.command + '\n입력 후 Enter를 눌러 실행합니다.';
     insert.disabled = !activeTab?.ready || saving;
     insert.addEventListener('click', () => {
       commandsPanel.hidePopover();
@@ -248,6 +248,12 @@ async function openTab() {
   });
   const fit = new FitAddon();
   const tab = { id, pane, button, terminal, fit, ready: false };
+  let pendingInput = '';
+  const reportIOError = error => {
+    if (!tabs.has(id)) return;
+    tab.error = error.message;
+    if (activeTab === tab) showError(status, tab.error);
+  };
   tabs.set(id, tab);
   addTab.disabled = tabs.size >= tabLimit;
   body.append(pane);
@@ -255,17 +261,31 @@ async function openTab() {
   button.addEventListener('click', () => activateTab(tab));
   terminal.loadAddon(fit);
   terminal.open(pane);
-  terminal.onData(data => { if (tab.ready) void api.write(id, data).catch(() => {}); });
-  terminal.onResize(({ cols, rows }) => { if (tab.ready) void api.resize(id, cols, rows).catch(() => {}); });
+  terminal.onData(data => {
+    if (tab.ready) void api.write(id, data).catch(reportIOError);
+    else if (!tab.error) {
+      if (pendingInput.length + data.length <= 65536) pendingInput += data;
+      else if (activeTab === tab) showError(status, '터미널 준비 중 입력이 너무 큽니다. 준비가 끝나면 나누어 입력하세요.');
+    }
+  });
+  terminal.onResize(({ cols, rows }) => { if (tab.ready) void api.resize(id, cols, rows).catch(reportIOError); });
   activateTab(tab);
   try {
     const { cols, rows } = terminal;
     await api.start(id, cols, rows);
-    if (!tabs.has(id) || tab.error) return;
+    if (!tabs.has(id) || tab.error) {
+      pendingInput = '';
+      return;
+    }
     tab.ready = true;
-    if (cols !== terminal.cols || rows !== terminal.rows) void api.resize(id, terminal.cols, terminal.rows).catch(() => {});
+    if (pendingInput) {
+      void api.write(id, pendingInput).catch(reportIOError);
+      pendingInput = '';
+    }
+    if (cols !== terminal.cols || rows !== terminal.rows) void api.resize(id, terminal.cols, terminal.rows).catch(reportIOError);
     if (activeTab === tab) drawCommands();
   } catch (error) {
+    pendingInput = '';
     tab.error = error.message;
     if (tabs.has(id) && activeTab === tab) showError(status, tab.error);
   }

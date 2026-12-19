@@ -55,6 +55,7 @@ let previewJob;
 let menuTrigger;
 let browseGeneration = 0;
 let transferring = false;
+let transferDirection;
 let loadingFolder = false;
 let updateRequested = false;
 let signinCurrentTimer;
@@ -450,7 +451,7 @@ async function moveUsageStep(index) {
     const leaving = from.animate([{ opacity: 1, transform: 'translateY(0) scale(1)' },
       { opacity: 0, transform: 'translateY(-10px) scale(.985)', filter: 'blur(4px)' }], { ...timing, duration: 300, fill: 'forwards' });
     const entering = to.animate([{ opacity: 0, transform: 'translateY(18px) scale(.985)', filter: 'blur(6px)' },
-      { opacity: 1, transform: 'translateY(0) scale(1)', filter: 'blur(0)' }], { ...timing, duration: 550, delay: 260 });
+      { opacity: 1, transform: 'translateY(0) scale(1)', filter: 'blur(0)' }], { ...timing, duration: 550, delay: 260, fill: 'backwards' });
     await Promise.allSettled([leaving.finished, entering.finished]);
     leaving.cancel();
   }
@@ -1800,16 +1801,17 @@ function parentOf(path) {
 
 function browseButtons() {
   const noShare = browserPath === '/' && state.profile.provider === 'synology';
-  $('up-button').disabled = browserPath === '/' || transferring;
-  $('refresh-button').disabled = loadingFolder || transferring;
+  const blocked = transferring && transferDirection !== 'upload';
+  $('up-button').disabled = browserPath === '/' || blocked;
+  $('refresh-button').disabled = loadingFolder || blocked;
   for (const id of ['upload-button', 'upload-folder-button']) {
     $(id).hidden = browserMode !== 'remote' || !state.settings.remoteWrites;
     $(id).disabled = noShare || loadingFolder || transferring;
   }
   $('pick-button').hidden = browserMode !== 'picker';
   $('pick-button').disabled = noShare || loadingFolder || transferring;
-  $('browser-remote').disabled = transferring;
-  $('browser-local').disabled = transferring;
+  $('browser-remote').disabled = blocked;
+  $('browser-local').disabled = blocked;
   updateSelection();
 }
 
@@ -2059,8 +2061,9 @@ $('selection-bar').addEventListener('focusout', hideFileToolbarTip);
 $('selection-bar').addEventListener('click', hideFileToolbarTip);
 
 async function openEntry(file) {
-  if (!file || transferring || loadingFolder) return;
+  if (!file || loadingFolder) return;
   if (file.directory) return navigateFolder(file.path);
+  if (transferring) return;
   if (previewJob || browserMode === 'picker') return;
   const job = { id: crypto.randomUUID(), controller: new AbortController() };
   previewJob = job;
@@ -2163,7 +2166,7 @@ function drawFiles(list) {
 }
 
 function navigateFolder(path) {
-  if (path !== browserPath && !transferring) navigate(() => { void loadFolder(path); }, 'files');
+  if (path !== browserPath && (!transferring || transferDirection === 'upload')) navigate(() => { void loadFolder(path); }, 'files');
 }
 
 function drawFavorites() {
@@ -2200,7 +2203,7 @@ function drawFavorites() {
 }
 
 async function loadFolder(path) {
-  if (transferring || !browserMode || !state.connected) return;
+  if ((transferring && transferDirection !== 'upload') || !browserMode || !state.connected) return;
   const generation = ++browseGeneration;
   const focusPath = $('browser-results').contains(document.activeElement) || $('breadcrumbs').contains(document.activeElement);
   browserPath = path;
@@ -2243,7 +2246,7 @@ async function loadFolder(path) {
 }
 
 function openBrowser(mode, path = browserFolders[mode] || (mode === 'remote' && state.settings.remote) || '/', fromDialog) {
-  if (transferring) return toast('파일 전송이 끝난 뒤 다시 열어 주세요.');
+  if (transferring && (transferDirection !== 'upload' || mode === 'picker')) return toast('파일 전송이 끝난 뒤 다시 열어 주세요.');
   navigate(() => enterBrowser(mode, path, fromDialog), browserMode ? 'files' : 'enter');
 }
 
@@ -2297,6 +2300,7 @@ function leaveBrowser() {
 async function transfer(action, progress, direction) {
   if (transferring || loadingFolder) return;
   transferring = true;
+  transferDirection = direction;
   beginFileNotice();
   browseButtons();
   notice('browser-status');
@@ -2317,6 +2321,7 @@ async function transfer(action, progress, direction) {
     else toast(error.message);
   } finally {
     transferring = false;
+    transferDirection = undefined;
     if (state.connected) browseButtons();
   }
 }

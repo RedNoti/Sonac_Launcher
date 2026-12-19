@@ -30,6 +30,7 @@ const { normalizeSelection, savedFeatures, modeForFeatures } = require('./app/us
 const terminalBackup = require('./terminal/terminal-command-backup');
 const syncConflicts = require('./sync/sync-conflicts');
 const { uploadPlan } = require('./nas/upload-plan');
+const { withTransferSession } = require('./nas/transfer-session');
 const { manifestName } = require('./nas/nas-integrity');
 const github = require('./github/github');
 const { fileName, syncExternal } = require('./sync/areas');
@@ -525,6 +526,7 @@ async function connect(profile, secret, otp, remember, { restoring = false, edit
         nasAdmin = await store.admin.capabilities(AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]));
       } catch {
         controller.signal.throwIfAborted();
+        nasAdmin = { admin: false, pending: true };
       }
     }
     if (remember) remembered = await seal(safeStorage, profileBinding(profile), renewed);
@@ -536,6 +538,7 @@ async function connect(profile, secret, otp, remember, { restoring = false, edit
     else nas.connections.push({ profile, remembered });
     current = { profile, nas, store, nasAdmin, secret: renewed, remember, remoteWrites: true, abort: new AbortController(), sync: null,
       reconnect: null, pickedAreaFolders: new Set() };
+    if (nasAdmin.pending) retryNasAdmin(current);
     restorePending = false;
     networkRetryDelay = 3000;
     networkRetryAt = Infinity;
@@ -717,6 +720,34 @@ async function logout({ forget = false, pauseAutoLogin = false } = {}) {
     await connection.store.logout();
     await connection.store.dispatcher?.destroy().catch(() => {});
   }
+}
+
+function retryNasAdmin(connection, attempt = 0) {
+  const timer = setTimeout(async () => {
+    if (current !== connection || connection.abort.signal.aborted) return;
+    try {
+      const value = await connection.store.admin.capabilities(AbortSignal.any([
+        connection.abort.signal, AbortSignal.timeout(30000)
+      ]));
+      if (current !== connection) return;
+      connection.nasAdmin = value;
+      publish();
+    } catch (error) {
+      if (current !== connection || connection.abort.signal.aborted) return;
+      if (attempt < 2) retryNasAdmin(connection, attempt + 1);
+      else { connection.nasAdmin = { admin: false, error: error.message }; publish(); }
+    }
+  }, 3000 * (attempt + 1));
+  timer.unref();
+  connection.abort.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+}
+
+function uploadToNas(connection, folder, name, blob, options = {}) {
+  return withTransferSession(
+    () => operate(connection, (store, signal) => store.upload(folder, name, blob, { ...options, signal })),
+    signal => operate(connection, (store, sessionSignal) => store.list('/', AbortSignal.any([signal, sessionSignal]))),
+    connection.abort.signal
+  );
 }
 
 async function operate(connection, action) {
@@ -1121,7 +1152,7 @@ async function uploadExtractedFiles(connection, directory, folder) {
       await uploadExtractedFiles(connection, local, childPath(folder, item.name));
     } else {
       const blob = await openAsBlob(local);
-      await operate(connection, (store, signal) => store.upload(folder, item.name, blob, { signal }));
+      await uploadToNas(connection, folder, item.name, blob);
     }
   }
 }
@@ -2286,7 +2317,9 @@ function registerHandlers() {
   bind('state', status);
   bind('nasAdminStatus', async () => {
     const connection = needConnection();
-    return connection.store.admin ? operate(connection, (store, signal) => store.admin.capabilities(signal)) : { admin: false };
+    const value = connection.store.admin ? await operate(connection, (store, signal) => store.admin.capabilities(signal)) : { admin: false };
+    if (current === connection) { connection.nasAdmin = value; publish(); }
+    return value;
   });
   bind('nasAdminRead', async (kind, offset = 0) => {
     const connection = needConnection();
@@ -2793,7 +2826,7 @@ function registerHandlers() {
           }
         }
         const blob = await openAsBlob(filename);
-        await operate(connection, (store, signal) => store.upload(destination, targetName, blob, { overwrite, signal, progress: (_name, bytes, total) => progress(entry.name, bytes, total, index) }));
+        await uploadToNas(connection, destination, targetName, blob, { overwrite, progress: (_name, bytes, total) => progress(entry.name, bytes, total, index) });
         uploaded++;
         progress([...entry.parts.slice(0, -1), targetName].join('/'), blob.size, blob.size, index, 'done');
       } catch (error) {
@@ -3258,7 +3291,7 @@ function registerHandlers() {
     const executable = windows ? path.join(process.env.SystemRoot || 'C:/Windows', 'System32',
       'WindowsPowerShell', 'v1.0', 'powershell.exe') : '/bin/zsh';
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-      /^(PATH|HOME|USER|LOGNAME|LANG|LC_.*|SHELL|TMP|TMPDIR|TEMP|USERPROFILE|SYSTEMROOT|WINDIR|COMSPEC|APPDATA|LOCALAPPDATA|PATHEXT|HOMEDRIVE|HOMEPATH)$/iu.test(key)));
+      /^(PATH|HOME|USER|LOGNAME|LANG|LC_.*|SHELL|TMP|TMPDIR|TEMP|USERPROFILE|SYSTEMROOT|WINDIR|COMSPEC|APPDATA|LOCALAPPDATA|PATHEXT|HOMEDRIVE|HOMEPATH|SSH_AUTH_SOCK)$/iu.test(key)));
     const pty = native.spawn(executable, windows ? ['-NoLogo'] : ['-l'], {
       name: 'xterm-256color', cols, rows, cwd: os.homedir(), env: { ...env, TERM: 'xterm-256color' }
     });
@@ -3274,11 +3307,14 @@ function registerHandlers() {
   }, 'terminal');
   bind('terminalCloseTab', closeTerminalTab, 'terminal');
   bind('terminalWrite', (id, data) => {
-    if (typeof data === 'string' && data.length <= 65536) terminalSessions.get(id)?.write(data);
+    const pty = terminalSessions.get(id);
+    if (!pty) throw new Error('터미널 연결이 종료됐습니다. 새 탭을 열어 다시 시도하세요.');
+    if (typeof data !== 'string' || data.length > 65536) throw new Error('터미널 입력이 너무 큽니다. 나누어 입력하세요.');
+    pty.write(data);
   }, 'terminal');
   bind('terminalResize', (id, cols, rows) => {
     const pty = terminalSessions.get(id);
-    if (!pty) return;
+    if (!pty) throw new Error('터미널 연결이 종료됐습니다. 새 탭을 열어 다시 시도하세요.');
     terminalSize(cols, rows);
     pty.resize(cols, rows);
   }, 'terminal');

@@ -2,7 +2,7 @@
 
 const { setTimeout: delay } = require('node:timers/promises');
 
-// One lane for all NAS work in this launcher, including streamed transfers.
+// One serial lane, held until a response (including a stream) is consumed.
 class StorageQueue {
   constructor(interval = 150) {
     this.interval = interval;

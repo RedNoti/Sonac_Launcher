@@ -51,20 +51,24 @@ function createNasAdmin({ discover, call, user }) {
   }
   async function administrator(signal) {
     await initialize(signal);
+    let failure;
+    const flagValue = value => [true, 1].includes(value) ? true :
+      [false, 0].includes(value) ? false : undefined;
     if (methods.identity) {
       try {
         const data = await call(methods.identity, 'get', {}, signal);
-        const flag = data?.Session?.is_admin;
-        if (flag === true || flag === 1) return true;
-        if (flag === false || flag === 0) return false;
-      } catch (error) { if (signal?.aborted) throw error; }
+        const flag = flagValue(data?.Session?.is_admin);
+        if (flag !== undefined) return flag;
+      } catch (error) { if (signal?.aborted) throw error; failure = error; }
     }
     if (methods.user) {
       try {
         const data = await call(methods.user, 'admin_check', { name: user }, signal);
-        return data?.is_admin === true || data?.is_admin === 1;
-      } catch (error) { if (signal?.aborted) throw error; }
+        const flag = flagValue(data?.is_admin);
+        if (flag !== undefined) return flag;
+      } catch (error) { if (signal?.aborted) throw error; failure = error; }
     }
+    if (failure) throw failure;
     return false;
   }
   return {

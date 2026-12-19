@@ -4,6 +4,8 @@ const { httpsFetch, pinnedDispatcher } = require('../network/transport');
 const { StorageQueue } = require('./storage-queue');
 const { createNasAdmin } = require('./nas-admin');
 const requestQueue = new StorageQueue();
+// A streamed transfer must not block session checks and directory/admin reads.
+const transferQueue = new StorageQueue();
 
 const { randomUUID } = require('node:crypto');
 const { openAsBlob } = require('node:fs');
@@ -91,7 +93,8 @@ function endpoint(value, provider) {
 }
 
 function request(url, options = {}, signal, timeout = 30000) {
-  return requestQueue.request(async () => {
+  const queue = timeout > 30000 ? transferQueue : requestQueue;
+  return queue.request(async () => {
     const limit = AbortSignal.timeout(timeout);
     const activeSignal = signal ? AbortSignal.any([signal, limit]) : limit;
     return { response: await sendRequest(url, options, activeSignal, limit), signal: activeSignal };

@@ -36,7 +36,15 @@ function registerMailHandlers({bind,needConnection,dataDirectory,safeStorage,sea
   if(!m.read&&a.protocol==='imap')m.pendingRead=true;
   m.read=true;await save(c,db);return m;
  });
- register('mailAction',async(c,id,ids,action)=>{if(!Array.isArray(ids)||ids.length>100||!['star','unstar','archive','spam','trash','inbox'].includes(action))throw new Error('메일 작업을 확인하세요.');const db=await load(c),a=account(db,id);const chosen=a.messages.filter(m=>ids.includes(m.id));
+ register('mailAction',async(c,id,ids,action)=>{if(!Array.isArray(ids)||ids.length>(action==='read'?1000:100)||!['read','star','unstar','archive','spam','trash','inbox'].includes(action))throw new Error('메일 작업을 확인하세요.');const db=await load(c),a=account(db,id);const chosen=a.messages.filter(m=>ids.includes(m.id));
+ if(action==='read'){
+  for(const m of chosen){m.read=true;if(a.protocol==='imap')m.pendingRead=true;}
+  await save(c,db);
+  let readSyncError;
+  if(a.protocol==='imap'&&a.secret){try{const secret=await unseal(safeStorage,a.secret,c.binding);await mail.markMessagesRead({...a,...secret},chosen);for(const m of chosen)delete m.pendingRead;await save(c,db);}catch(error){readSyncError=mail.connectionError(error).message;}}
+  else if(a.protocol==='imap')readSyncError='메일 계정에 다시 로그인하세요.';
+  return {...view(db,id),readSyncError};
+ }
  if(['star','unstar'].includes(action)){for(const m of chosen){m.star=action==='star';if(a.protocol==='imap')m.pendingStar=m.star;}}
  else for(const m of chosen)m.bucket=action==='inbox'?undefined:action;
  await save(c,db);return view(db,id);});

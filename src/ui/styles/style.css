@@ -1974,6 +1974,7 @@ tr.file-drop-target > td { background: var(--selection); }
 .mail-list-panel { flex:1;min-width:0;border-radius:26px;background:var(--card);border:1px solid var(--line);display:flex;flex-direction:column;position:relative;overflow:hidden;animation:mail-list-in .6s .12s var(--page-easing) both; }
 .mail-toolbar { display:flex;align-items:center;gap:4px;min-height:56px;padding:0 14px;border-bottom:1px solid var(--line);position:relative; }
 .mail-toolbar button { display:grid;place-items:center;width:40px;min-height:40px;border-radius:12px;padding:0;background:transparent; }
+.mail-toolbar #mail-read-all { width:auto;padding:0 10px;white-space:nowrap;font-size:12px; }
 .mail-toolbar input, .mail-row > input { width:18px;height:18px;min-height:0;accent-color:var(--blue);padding:0;flex:none;cursor:pointer; }
 .mail-toolbar input { margin-right:8px; }
 #mail-count { margin-left:auto;color:var(--muted);font-size:13px;white-space:nowrap; }

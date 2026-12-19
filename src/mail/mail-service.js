@@ -85,6 +85,9 @@ async function syncAccount(c,account,folder='INBOX'){
   const messages=[],previous=new Map((account.messages||[]).map(m=>[m.id,m]));
   for(const target of targets){
    const box=await p.mailboxOpen(target),batch=[];
+   // Include cached mail outside the latest fetch window when retrying bulk reads.
+   const pending=[...previous.values()].filter(m=>m.folder===target&&m.pendingRead&&m.validity===String(box.uidValidity));
+   if(pending.length){await p.messageFlagsAdd(pending.map(m=>m.uid),['\\Seen'],{uid:true});for(const m of pending)delete m.pendingRead;}
    if(box.exists)for await(const m of p.fetch(Math.max(1,box.exists-99)+':*',{uid:true,envelope:true,flags:true,size:true})){
     const e=m.envelope,id=Buffer.from(target).toString('base64url')+':'+String(box.uidValidity)+':'+m.uid;
     const old=previous.get(id);
@@ -107,4 +110,11 @@ async function syncAccount(c,account,folder='INBOX'){
 async function readMessage(c,message){if(c.protocol==='pop3')return message;return imap(c,async p=>{const box=await p.mailboxOpen(message.folder);if(String(box.uidValidity)!==message.validity)throw new Error('메일함이 변경되었습니다. 새로고침하세요.');if(message.size>MAX_MESSAGE)throw new Error('12 MiB를 초과하는 메일은 본문을 가져올 수 없습니다.');const m=await p.fetchOne(message.uid,{source:true},{uid:true});if(!m)throw new Error('메일이 서버에서 이동되었거나 삭제되었습니다.');const body=await parse(m.source);await p.messageFlagsAdd(message.uid,['\\Seen'],{uid:true});return {...message,...body,read:true};});}
 async function flagMessage(c,message,star){if(c.protocol==='imap')return imap(c,async p=>{const b=await p.mailboxOpen(message.folder);if(String(b.uidValidity)!==message.validity)throw new Error('메일함이 변경되었습니다. 새로고침하세요.');await p[star?'messageFlagsAdd':'messageFlagsRemove'](message.uid,['\\Flagged'],{uid:true});});}
 async function sendMessage(c,input){if(!c.smtpHost)throw new Error('이 계정에 SMTP 발송 서버를 먼저 설정하세요.');if(typeof input?.to!=='string'||/[\r\n]/u.test(input.to)||!input.to.trim()||typeof input.text!=='string'||input.text.length>300000||typeof input.subject!=='string'||input.subject.length>1000||/[\r\n]/u.test(input.subject))throw new Error('받는 사람·제목·본문을 확인하세요.');const transport=require('nodemailer').createTransport({host:c.smtpHost,port:c.smtpPort,secure:c.smtpSecure,requireTLS:!c.smtpSecure,auth:{user:c.email,pass:c.password},connectionTimeout:15000,socketTimeout:20000,logger:false});try{return await transport.sendMail({from:c.email,to:input.to,subject:input.subject,text:input.text,attachments:input.attachments||[]});}finally{transport.close();}}
-module.exports={connectionError,config,PopSession,testAccount,syncAccount,readMessage,flagMessage,sendMessage,parse};
+async function markMessagesRead(c,messages){
+ if(c.protocol==='pop3'||!messages.length)return;
+ return imap(c,async p=>{
+  const folders=new Map();for(const m of messages){if(!folders.has(m.folder))folders.set(m.folder,[]);folders.get(m.folder).push(m);}
+  for(const [folder,items]of folders){const box=await p.mailboxOpen(folder);if(items.some(m=>String(box.uidValidity)!==m.validity))throw new Error('메일함이 변경되었습니다. 새로고침하세요.');await p.messageFlagsAdd(items.map(m=>m.uid),['\\Seen'],{uid:true});}
+ });
+}
+module.exports={markMessagesRead,connectionError,config,PopSession,testAccount,syncAccount,readMessage,flagMessage,sendMessage,parse};

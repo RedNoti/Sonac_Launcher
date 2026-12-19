@@ -35,7 +35,7 @@ test('first connected state includes NAS management permissions; failed checks s
     serverSession: undefined, serverAuthAttempt: undefined, quitting: false, restoringLogin: false, AbortController, AbortSignal,
     storage: () => store, savedConnection: () => undefined, persist: async () => {}, workspace() {},
     publish: () => published.push(context.current?.nasAdmin), installTray() {}, scheduleSync() {}, scheduleAreas() {},
-    restoreServerSession: async () => {}
+    restoreServerSession: async () => {}, retryNasAdmin: connection => { assert.equal(connection.nasAdmin.pending, true); }
   });
   vm.runInContext(source.slice(source.indexOf('async function connect('), source.indexOf('async function rememberedSecret(')), context);
   const login = context.connect({ user: 'admin' }, {}, '', false);

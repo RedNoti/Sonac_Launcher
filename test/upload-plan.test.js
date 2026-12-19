@@ -53,6 +53,7 @@ test('upload handler creates folders, merges existing folders, retains conflict 
     window: null, dialog: { showOpenDialog: async (_w, options) => {folderPicker=options.properties.includes('openDirectory');return {filePaths:[folder]};} },
     confirmChange: async () => true, fs, path, uploadPlan, writableName: v => v,
     transferReporter: () => () => {}, operate: async (_c, fn) => fn(store),
+    uploadToNas: (_c, location, name, blob, options) => store.upload(location, name, blob, options),
     showPrompt: async () => ({ value: 'keepBoth', applyToRemaining: true }),
     openAsBlob: async filename => ({ size: (await fs.stat(filename)).size }), displayError: e => e.message, randomUUID: () => 'retry'
   });
