@@ -21,10 +21,14 @@ function normalize(kind, data) {
   }
   if (kind === 'storage') {
     if (!['volumes', 'storagePools', 'disks'].some(key => Array.isArray(data[key]))) throw new Error('저장소 응답 형식을 지원하지 않습니다.');
-    const space = item => ({ name: text(item.name || item.vol_path || item.id), status: text(item.status),
+    const ids = entries => [...new Set(rows(entries).map(item => text(typeof item === 'object' ? item?.id : item)).filter(Boolean))];
+    const space = item => ({ id: text(item.id), name: text(item.name || item.vol_path || item.id),
+      status: text(item.summary_status || item.status?.summary_status || item.status?.status || item.status),
+      poolPath: text(item.pool_path), spacePath: text(item.space_path),
       total: number(item.size?.total), used: number(item.size?.used), type: text(item.fs_type || item.device_type) });
-    return { volumes: rows(data.volumes).map(space), pools: rows(data.storagePools).map(space),
-      disks: rows(data.disks).map(item => ({ name: text(item.name || item.id), model: text(item.model),
+    return { volumes: rows(data.volumes).map(space), pools: rows(data.storagePools).map(item => ({ ...space(item),
+      volumeIds: ids(item.pool_child), diskIds: ids(rows(item.raids).flatMap(raid => rows(raid.devices))) })),
+      disks: rows(data.disks).map(item => ({ id: text(item.id), name: text(item.name || item.id), model: text(item.model),
         status: text(item.status), health: text(item.smart_status), temperature: number(item.temp), total: number(item.size_total) })) };
   }
   if (!Array.isArray(data.items) && !Array.isArray(data.logs)) throw new Error('로그 응답 형식을 지원하지 않습니다.');

@@ -1,6 +1,6 @@
 # SONAC LAUNCHER 디자인·모션 가이드
 
-기준 버전 a0.5.9.3 · 내부 버전 0.5.18 · 정리일 2026-12-16
+기준 버전 a0.5.9.6 · 내부 버전 0.5.21 · 정리일 2026-12-16
 
 [움직이는 HTML 가이드](sonac-launcher-design.html)
 
@@ -260,10 +260,16 @@ Mac은 상단 시스템 타이틀 영역을 별도로 확보합니다. Windows·
 
 현재 앱 CSS에서 추출한 모션 선언입니다.
 
+저장소 관리자는 상단에 볼륨 기준 전체·사용 중·남은 용량을 요약하고, 도넛 그래프 카드에 사용률과 상세 메타데이터를 표시합니다. API에서 확인된 디스크·풀·볼륨 관계만 묶으며, RAID 용량을 물리 디스크마다 중복 합산하지 않습니다. 연결이나 용량을 확인할 수 없으면 대시와 확인 불가 안내를 표시합니다.
+
+용량은 1,000 기준 B·KB·MB·GB·TB·PB로 표시합니다. 도넛은 75% 미만 주황, 75% 이상 노랑, 90% 이상 빨강이며, 새로고침 시 700ms 동안 채워집니다. 모션 줄이기에서는 애니메이션을 생략합니다.
+
 <!-- MOTION -->
 | 셀렉터 | 선언 |
 | --- | --- |
 | .nas-admin-track | transition = transform 360ms cubic-bezier(.22,.61,.36,1) |
+| .nas-storage-arc | animation = nas-storage-fill 700ms var(--page-easing) both |
+| .nas-storage-arc | animation = none |
 | .nas-admin-track | transition = none |
 | button | transition = background-color var(--control-motion), color var(--control-motion), scale var(--control-motion) |
 | :is(input:not([type="checkbox"]), select, textarea) | transition = background-color var(--control-motion), border-color var(--control-motion) |
@@ -415,4 +421,4 @@ Mac은 상단 시스템 타이틀 영역을 별도로 확보합니다. Windows·
 
 키프레임 이름
 
-`tile-in`, `page-out`, `page-in`, `browser-sidebar-in`, `browser-files-in`, `browser-folder-in`, `fade-out`, `signin-spin`, `signin-loading-in`, `tile-selection-in`, `panel-in`, `fade-in`, `transfer-progress`, `notice-icon-in`, `notice-label-in`, `update-in`, `update-out`, `terminal-rise`, `terminal-tab-in`, `terminal-card-in`, `terminal-panel-in`, `selection-bump`, `file-icon-pop`, `file-menu-in`, `file-menu-out`, `file-menu-item`, `usage-rise`, `usage-pop`, `usage-draw`, `server-live-ring`, `server-check-pulse`, `server-site-in`, `server-site-out`, `server-report-in`, `music-bars`, `ai-writing`, `music-cover-pop`, `music-list-in`, `setup-tile`, `setup-notice`, `setup-notice-content`, `mail-sidebar-in`, `mail-list-in`, `mail-reading-in`, `mail-compose-in`, `mail-star-pop`, `mail-rotate`, `mail-sync-line`, `mail-remove`, `appearanceRipple`, `appearanceSpin`, `appearanceGlowSun`, `appearanceGlowMoon`, `appearanceTwinkle`, `ai-task-pulse`
+`nas-storage-fill`, `tile-in`, `page-out`, `page-in`, `browser-sidebar-in`, `browser-files-in`, `browser-folder-in`, `fade-out`, `signin-spin`, `signin-loading-in`, `tile-selection-in`, `panel-in`, `fade-in`, `transfer-progress`, `notice-icon-in`, `notice-label-in`, `update-in`, `update-out`, `terminal-rise`, `terminal-tab-in`, `terminal-card-in`, `terminal-panel-in`, `selection-bump`, `file-icon-pop`, `file-menu-in`, `file-menu-out`, `file-menu-item`, `usage-rise`, `usage-pop`, `usage-draw`, `server-live-ring`, `server-check-pulse`, `server-site-in`, `server-site-out`, `server-report-in`, `music-bars`, `ai-writing`, `music-cover-pop`, `music-list-in`, `setup-tile`, `setup-notice`, `setup-notice-content`, `mail-sidebar-in`, `mail-list-in`, `mail-reading-in`, `mail-compose-in`, `mail-star-pop`, `mail-rotate`, `mail-sync-line`, `mail-remove`, `appearanceRipple`, `appearanceSpin`, `appearanceGlowSun`, `appearanceGlowMoon`, `appearanceTwinkle`, `ai-task-pulse`

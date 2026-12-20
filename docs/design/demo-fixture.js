@@ -21,7 +21,7 @@
   ];
   const areas = ['문서','코드','미디어','작업 폴더'].map((name,i)=>({id:'area-'+i,groupId:'group-'+i,name,source:'nas',remote:'/Shared/'+name,local:'/demo/'+name,
     last:{downloaded:4,skipped:2,fileCount:6,files:['README.md','main.py'],checkedAt:now,errors:0}}));
-  let session = { versionLabel:'a0.5.9.3 · 디자인 데모', usageMode:'both', usageFeatures:['nas','mail','server'], device:'데모 기기',
+  let session = { versionLabel:'a0.5.9.6 · 디자인 데모', usageMode:'both', usageFeatures:['nas','mail','server'], device:'데모 기기',
     profile,nasProfiles:[profile],connected:true,connecting:false,nasAdmin:{admin:true,resources:true,logs:true,storage:true},
     runningAreas:[],lightMode:false,aiEmail:'demo@example.test',syncConflictPolicy:'ask',serverRemembered:true,serverUpdaterAccount:server,
     settings:{remote:'/Shared',local:'/demo',automatic:false,interval:5,areas,syncGroups:areas.map((a,i)=>({id:'group-'+i,name:a.name})),
@@ -56,9 +56,9 @@
     nasAdminRead:async(kind,offset)=>{await wait(400);return {kind,offset,checkedAt:new Date().toISOString(),cpu:24.5,memory:62.8,
       network:[{name:'total',rx:1250000,tx:64000},{name:'LAN 1',rx:1250000,tx:64000}],total:120,
       logs:Array.from({length:offset?20:100},(_,i)=>({time:(i%3?'2026-12-16':'2026-12-15')+' 09:00:'+String(i%60).padStart(2,'0'),level:i%4?'info':'warning',user:'demo',message:i%2?'[LAN 1] link up.':'[LAN 1] link down.'})),
-      pools:[{name:'저장소 풀 1',type:'shr_without_disk_protect',status:'normal',used:3.5e12,total:8e12}],
-      volumes:[{name:'/volume1',type:'btrfs',status:'normal',used:3.5e12,total:7.9e12}],
-      disks:[{name:'드라이브 1',model:'NAS HDD',status:'normal',health:'normal',temperature:37,total:4e12}]}},
+      pools:[1,2].map(i=>({id:'reuse_'+i,name:'reuse_'+i,type:'shr_without_disk_protect',status:'normal',used:i===1?1.3e12:808.5e9,total:4e12,volumeIds:['volume_'+i],diskIds:['sata'+i]})),
+      volumes:[1,2].map(i=>({id:'volume_'+i,name:'/volume'+i,poolPath:'reuse_'+i,type:'ext4',status:'normal',used:i===1?1.3e12:808.5e9,total:4e12})),
+      disks:[1,2].map(i=>({id:'sata'+i,name:'Drive '+i,model:'NAS HDD',status:'normal',health:'normal',temperature:30+i,total:4e12}))}},
     mailState:async()=>mail,mailSync:async()=>{await wait(650);return mail;},
     mailRead:async(_,id)=>({...mail.messages.find(m=>m.id===id),text:'이 메일은 디자인 가이드의 예제입니다.\n\n본문 읽기와 뒤로가기, 답장·새 메일 작성 흐름을 확인할 수 있습니다.',attachments:[]}),
     mailAction:async(action,ids)=>{for(const m of mail.messages.filter(m=>ids.includes(m.id))){if(action==='star')m.star=true;if(action==='unstar')m.star=false;if(action==='trash')m.bucket='trash';}return mail;},

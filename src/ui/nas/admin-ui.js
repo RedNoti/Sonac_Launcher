@@ -1,16 +1,55 @@
 'use strict';
 
+function nasCapacity(number) {
+  if (!Number.isFinite(number) || number < 0) return '—';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let index = Math.min(units.length - 1, Math.max(0, Math.floor(Math.log10(number || 1) / 3)));
+  let amount = number / 1000 ** index;
+  if (Number(amount.toFixed(1)) >= 1000 && index < units.length - 1) { index++; amount = number / 1000 ** index; }
+  return amount.toLocaleString('ko-KR', { maximumFractionDigits: 1 }) + ' ' + units[index];
+}
+
+function nasStorageModel(data) {
+  const volumes = data.volumes || [], pools = data.pools || [], disks = data.disks || [];
+  const linkedDisks = new Set(), linkedPools = new Set();
+  const capacity = item => {
+    const total = Number.isFinite(item.total) && item.total >= 0 ? item.total : null;
+    const known = total > 0 && Number.isFinite(item.used) && item.used >= 0 && item.used <= total;
+    return { total, used: known ? item.used : null, free: known ? total - item.used : null,
+      percent: known ? item.used / total * 100 : null };
+  };
+  const diskName = disk => {
+    const match = /^(?:drive|disk|드라이브|디스크)\s*(\d+)$/iu.exec(disk.name || '') || /^(?:sata|disk)(\d+)$/iu.exec(disk.id || '');
+    return match ? '디스크 ' + match[1] : disk.name || disk.id || '디스크';
+  };
+  const cards = volumes.map(volume => {
+    const matches = pools.filter(pool => (volume.id && pool.volumeIds?.includes(volume.id)) ||
+      (volume.poolPath && [pool.id, pool.spacePath].filter(Boolean).includes(volume.poolPath)));
+    const pool = matches.length === 1 ? matches[0] : undefined;
+    const members = pool ? disks.filter(disk => disk.id && pool.diskIds?.includes(disk.id)) : [];
+    if (pool) linkedPools.add(pool);
+    members.forEach(disk => linkedDisks.add(disk));
+    const siblings = pool ? volumes.filter(item => (item.id && pool.volumeIds?.includes(item.id)) ||
+      (item.poolPath && [pool.id, pool.spacePath].filter(Boolean).includes(item.poolPath))) : [];
+    return { title: members.length === 1 && siblings.length === 1 ? diskName(members[0]) : volume.name || '볼륨',
+      path: volume.name, status: volume.status, type: volume.type, pool, disks: members, ...capacity(volume) };
+  });
+  for (const pool of pools) if (!linkedPools.has(pool)) cards.push({ title: pool.name || '저장소 풀', status: pool.status,
+    pool, disks: [], type: pool.type, total: pool.total, used: null, free: null, percent: null, note: '볼륨 사용량 연결 정보 없음' });
+  for (const disk of disks) if (!linkedDisks.has(disk)) cards.push({ title: diskName(disk), status: disk.status,
+    disks: [disk], total: disk.total, used: null, free: null, percent: null, note: '볼륨 사용량 연결 정보 없음' });
+  const capacities = volumes.map(capacity);
+  const sum = field => capacities.length && capacities.every(item => item[field] !== null) ? capacities.reduce((n, item) => n + item[field], 0) : null;
+  return { cards, summary: { total: sum('total'), used: sum('used'), free: sum('free') } };
+}
+
 window.createNasAdminUI = ({ api, make, icon, changed }) => {
   const $ = id => document.getElementById(id);
   const labels = { resources: '리소스 모니터', logs: '로그 센터', storage: '저장소 관리자' };
   const dialog = $('nas-admin-dialog');
   let identity, generation = 0, request = 0, timer, view = 'resources', offset = 0, busy = false, capabilities = {};
   const value = (number, suffix = '') => number === null || number === undefined ? '—' : Number(number).toLocaleString('ko-KR', { maximumFractionDigits: 1 }) + suffix;
-  const bytes = number => {
-    if (number === null || number === undefined) return '—';
-    const index = number > 0 ? Math.min(4, Math.floor(Math.log(number) / Math.log(1024))) : 0;
-    return value(number / 1024 ** index, ' ' + ['B', 'KiB', 'MiB', 'GiB', 'TiB'][index]);
-  };
+  const bytes = nasCapacity;
   const kinds = Object.keys(labels);
   const page = kind => $('nas-admin-panel-' + kind);
   const loaded = new Set();
@@ -51,6 +90,70 @@ window.createNasAdminUI = ({ api, make, icon, changed }) => {
   function storageType(type) {
     return type === 'shr_without_disk_protect' ? make('span', 'SHR · 디스크 보호 없음', 'is-warning') : type || '—';
   }
+  function storageView(data) {
+    const model = nasStorageModel(data), summary = make('div', '', 'nas-storage-summary');
+    summary.setAttribute('aria-label', '전체 볼륨 용량 요약');
+    for (const [label, key] of [['전체 용량', 'total'], ['사용 중', 'used'], ['남은 용량', 'free']]) {
+      const item = stat(label, bytes(model.summary[key]), 'nas-storage-summary-' + key);
+      summary.append(item);
+    }
+    const cards = make('div', '', 'nas-storage-grid');
+    const chip = (label, content, tone = '') => {
+      const item = make('span', '', 'nas-storage-chip ' + tone);
+      const value = make('b'); value.append(content || '확인 불가');
+      item.append(make('span', label), value); return item;
+    };
+    for (const item of model.cards) {
+      const card = make('article', '', 'nas-storage-card');
+      const healthy = ['normal', 'pool_normal', 'volume_normal'].includes(item.status);
+      const header = make('header', '', 'nas-storage-heading');
+      header.append(make('h3', item.title), status(healthy ? 'normal' : item.status));
+      if (item.path && item.path !== item.title) header.append(make('span', item.path, 'nas-storage-path'));
+      const main = make('div', '', 'nas-storage-main');
+      const percent = item.percent, known = percent !== null;
+      const tone = !known ? 'unknown' : percent >= 90 ? 'danger' : percent >= 75 ? 'warning' : 'used';
+      card.dataset.tone = tone;
+      const ring = make('div', '', 'nas-storage-donut');
+      ring.setAttribute('role', 'img');
+      ring.setAttribute('aria-label', item.title + (known ? ' 사용률 ' + value(percent, '%') + ', 사용 ' + bytes(item.used) + ', 남음 ' + bytes(item.free) : ' 사용량 확인 불가'));
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 170 170'); svg.setAttribute('aria-hidden', 'true');
+      for (const name of ['track', 'arc']) {
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        for (const [key, v] of Object.entries({ cx:85, cy:85, r:70, pathLength:100 })) circle.setAttribute(key, v);
+        circle.setAttribute('class', 'nas-storage-' + name);
+        if (name === 'arc') {
+          circle.setAttribute('stroke-dasharray', '100 100');
+          circle.style.setProperty('--storage-offset', String(100 - (percent ?? 0)));
+          if (!known || percent === 0) circle.setAttribute('visibility', 'hidden');
+        }
+        svg.append(circle);
+      }
+      const center = make('div', '', 'nas-storage-center');
+      center.append(make('strong', known ? value(percent, '%') : '—'), make('span', known ? '사용 중' : '확인 불가'));
+      ring.append(svg, center);
+      const legend = make('div', '', 'nas-storage-legend');
+      for (const [label, key] of [['사용 중', 'used'], ['남음', 'free'], ['전체', 'total']]) {
+        const row = make('div', '', 'nas-storage-amount nas-storage-amount-' + key);
+        row.append(make('span', label), make('strong', bytes(item[key]))); legend.append(row);
+      }
+      main.append(ring, legend); card.append(header, main);
+      if (item.note) card.append(make('p', item.note, 'work-meta'));
+      const metadata = make('div', '', 'nas-storage-meta');
+      if (item.pool) metadata.append(chip('풀', item.pool.name), chip('구성', storageType(item.pool.type)));
+      if (item.type && item.type !== item.pool?.type) metadata.append(chip('형식', item.type));
+      for (const disk of item.disks) {
+        if (item.disks.length > 1) metadata.append(chip('디스크', (disk.name || disk.id || '').replace(/^(?:Drive|Disk|드라이브)\s*/iu, '디스크 ')));
+        metadata.append(chip('모델', disk.model), chip('SMART', disk.health === 'normal' ? '정상' : disk.health, disk.health === 'normal' ? 'is-good' : 'is-warning'),
+          chip('온도', value(disk.temperature, '°C')));
+      }
+      if (metadata.childElementCount) card.append(metadata);
+      cards.append(card);
+    }
+    if (!model.cards.length) cards.append(make('p', '표시할 저장소 정보가 없습니다.', 'work-meta'));
+    const note = make('p', '볼륨 기준 · 1 TB = 1,000 GB', 'nas-storage-note work-meta');
+    return [summary, note, cards];
+  }
   function draw(data) {
     const content = page(data.kind), scroll = content.scrollTop;
     const nodes = [];
@@ -61,21 +164,7 @@ window.createNasAdminUI = ({ api, make, icon, changed }) => {
       if (total) { const network = section('전체 네트워크'), stats = make('div', '', 'nas-admin-metrics'); stats.append(stat('수신 / 초', bytes(total.rx)), stat('송신 / 초', bytes(total.tx))); network.append(stats); nodes.push(network); }
       nodes.push(table('네트워크 인터페이스', ['인터페이스', '수신 / 초', '송신 / 초'], data.network.filter(item => item !== total).map(item => [item.name || '—', bytes(item.rx), bytes(item.tx)])));
     } else if (data.kind === 'storage') {
-      const volumes = section('볼륨'), cards = make('div', '', 'nas-admin-metrics');
-      for (const item of data.volumes) {
-        const card = make('div', '', 'nas-admin-volume'), title = make('div', '', 'nas-admin-row');
-        title.append(make('h4', item.name || '볼륨'), status(item.status));
-        const known = Number.isFinite(item.used) && Number.isFinite(item.total) && item.total > 0 && item.used <= item.total;
-        card.append(title, make('p', item.type || '—', 'work-meta'), make('strong', bytes(item.used) + ' / ' + bytes(item.total), 'nas-admin-capacity'));
-        const meter = make('progress'); meter.max = 100; meter.setAttribute('aria-label', (item.name || '볼륨') + ' 사용률');
-        if (known) { meter.value = item.used / item.total * 100; card.append(meter); }
-        card.append(make('p', known ? value(item.used / item.total * 100, '%') + ' 사용 · ' + bytes(item.total - item.used) + ' 남음' : '남은 용량 확인 불가', 'work-meta'));
-        cards.append(card);
-      }
-      if (!data.volumes.length) cards.append(make('p', '표시할 항목이 없습니다.', 'work-meta'));
-      volumes.append(cards); nodes.push(volumes);
-      nodes.push(table('저장소 풀', ['이름', '상태', '형식', '사용 / 전체'], data.pools.map(item => [item.name || '—', status(item.status), storageType(item.type), bytes(item.used) + ' / ' + bytes(item.total)])),
-        table('디스크', ['이름', '모델', '상태 / SMART', '온도', '용량'], data.disks.map(item => [item.name || '—', item.model || '—', [item.status === 'normal' ? '정상' : item.status, item.health].filter(Boolean).join(' / ') || '—', value(item.temperature, '°C'), bytes(item.total)])));
+      nodes.push(...storageView(data));
     } else {
       const summary = make('div', '', 'nas-admin-log-stats');
       const down = data.logs.filter(item => /\blink down\b/iu.test(item.message)).length, up = data.logs.filter(item => /\blink up\b/iu.test(item.message)).length;

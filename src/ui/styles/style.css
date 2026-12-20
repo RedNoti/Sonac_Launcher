@@ -99,6 +99,53 @@
 .nas-admin-link { color: var(--text); }
 .nas-admin-link::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 8px 2px 0; background: currentColor; border-radius: 50%; }
 .nas-admin-pagination { justify-content: flex-end; flex: none; }
+/* Storage overview follows the same panel and tonal controls as NAS management. */
+.nas-storage-summary { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;flex:none; }
+.nas-storage-summary .nas-admin-stat { padding:16px 20px;gap:6px;min-width:0; }
+.nas-storage-summary strong { font-size:clamp(20px,2.5vw,28px);overflow-wrap:anywhere; }
+.nas-storage-summary-used strong { color:var(--storage-used,#ba824e); }
+.nas-storage-note { margin:-14px 0 -10px;font-size:12px; }
+.nas-storage-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;flex:none;align-items:start; }
+.nas-storage-card { --storage-color:#ba824e;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:22px;min-width:0; }
+.nas-storage-card[data-tone="warning"] { --storage-color:var(--warning); }
+.nas-storage-card[data-tone="danger"] { --storage-color:var(--error); }
+.nas-storage-card[data-tone="unknown"] { --storage-color:var(--muted); }
+.nas-storage-heading { display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px; }
+.nas-storage-heading h3 { margin:0;font-size:20px;font-weight:700;overflow-wrap:anywhere; }
+.nas-storage-heading .nas-admin-status { padding:4px 10px;border-radius:999px;background:var(--tonal);font-size:12px; }
+.nas-storage-path { margin-left:auto;color:var(--muted);font-size:13px;overflow-wrap:anywhere; }
+.nas-storage-main { display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr);align-items:center;gap:22px; }
+.nas-storage-donut { position:relative;width:100%;aspect-ratio:1; }
+.nas-storage-donut svg { display:block;width:100%;height:100%;rotate:-90deg;overflow:visible; }
+.nas-storage-donut circle { fill:none;stroke-width:14; }
+.nas-storage-track { stroke:var(--line); }
+.nas-storage-arc { stroke:var(--storage-color);stroke-linecap:round;stroke-dashoffset:var(--storage-offset);animation:nas-storage-fill 700ms var(--page-easing) both; }
+.nas-storage-center { position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px; }
+.nas-storage-center strong { font-size:clamp(24px,3vw,32px);font-variant-numeric:tabular-nums;line-height:1.1; }
+.nas-storage-center span { font-size:12px;color:var(--muted); }
+.nas-storage-legend { display:flex;flex-direction:column;gap:12px;min-width:0; }
+.nas-storage-amount { display:flex;flex-direction:column;gap:2px; }
+.nas-storage-amount span { display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted); }
+.nas-storage-amount:not(.nas-storage-amount-total) span::before { content:'';width:8px;height:8px;background:var(--storage-color);border-radius:50%;flex:none; }
+.nas-storage-amount-free span::before { background:var(--muted)!important; }
+.nas-storage-amount strong { font-size:clamp(19px,2.3vw,25px);font-weight:700;line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere; }
+.nas-storage-amount-total strong { font-size:15px;font-weight:550;color:var(--muted); }
+.nas-storage-meta { display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line); }
+.nas-storage-chip { display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:5px;font-size:12px;color:var(--muted);background:var(--tonal);padding:5px 10px;border-radius:10px;max-width:100%;overflow-wrap:anywhere; }
+.nas-storage-chip b { font-weight:550;color:var(--text); }
+.nas-storage-chip.is-good b { color:var(--good); }
+.nas-storage-chip.is-warning b { color:var(--warning); }
+.nas-storage-chip .is-warning { color:var(--warning); }
+@keyframes nas-storage-fill { from { stroke-dashoffset:100; } to { stroke-dashoffset:var(--storage-offset); } }
+@media(max-width:600px) {
+ .nas-storage-card { padding:18px;border-radius:20px; }
+ .nas-storage-main { grid-template-columns:minmax(0,140px) minmax(0,1fr);gap:16px; }
+ .nas-storage-summary { gap:8px; }
+ .nas-storage-summary .nas-admin-stat { padding:12px 10px; }
+ .nas-storage-summary strong { font-size:19px; }
+}
+@media(max-width:360px) { .nas-storage-main { grid-template-columns:minmax(0,110px) minmax(0,1fr);gap:12px; } .nas-storage-center strong { font-size:22px; } }
+@media(prefers-reduced-motion:reduce) { .nas-storage-arc { animation:none; } }
 .nas-admin-loading { min-height: 260px; padding-top: 12px; }
 .nas-admin-loading .nas-admin-metric { margin-top: 20px; }
 #nas-admin-error { margin: 0; flex: none; }

@@ -80,3 +80,10 @@ test('temporary identity failures remain retryable instead of becoming a non-adm
   online = true;
   assert.equal((await api.capabilities()).admin, true);
 });
+
+test('storage keeps explicit pool, RAID member and volume IDs without exposing raw metadata',async()=>{
+ const api=createNasAdmin({user:'operator',discover:async()=>info,call:async entry=>entry.api===names[0]?{Session:{is_admin:true}}:{
+  storagePools:[{id:'reuse_1',space_path:'/dev/vg1',pool_child:[{id:'volume_1',secret:'private'}],raids:[{devices:[{id:'sata1'},{id:'sata1'}]}],status:{summary_status:'normal'},size:{total:'4000000000000'}}],
+  volumes:[{id:'volume_1',vol_path:'/volume1',pool_path:'/dev/vg1',size:{total:'3900000000000',used:'1000000000000'}}],disks:[{id:'sata1',name:'Drive 1'}]}});
+ const data=await api.read('storage');assert.deepEqual(data.pools[0].diskIds,['sata1']);assert.deepEqual(data.pools[0].volumeIds,['volume_1']);assert.equal(data.volumes[0].poolPath,'/dev/vg1');assert.equal(data.disks[0].id,'sata1');assert.equal(data.pools[0].status,'normal');assert(!JSON.stringify(data).includes('private'));
+});
