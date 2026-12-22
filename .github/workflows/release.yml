@@ -13,6 +13,10 @@ on:
         type: choice
         options: [macos-15, macos-26]
         default: macos-15
+      reuse_verified_mac:
+        description: Finish the a0.6.0 retry with the verified Mac artifact
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -137,9 +141,51 @@ jobs:
       source_ref: ${{ inputs.source_ref || github.ref }}
     secrets: inherit
   rust-upgrade:
-    if: ${{ (startsWith(github.ref_name, 'a0.6.') || startsWith(inputs.source_ref, 'a0.6.')) && !endsWith(github.ref_name, '-rust-preview') && !endsWith(inputs.source_ref, '-rust-preview') }}
+    if: ${{ (startsWith(github.ref_name, 'a0.6.') || startsWith(inputs.source_ref, 'a0.6.')) && !endsWith(github.ref_name, '-rust-preview') && !endsWith(inputs.source_ref, '-rust-preview') && !inputs.reuse_verified_mac }}
     uses: ./.github/workflows/rust-upgrade-release.yml
     with:
       source_ref: ${{ inputs.source_ref || github.ref }}
       mac_image: ${{ inputs.mac_image == 'macos-26' && 'macos-26' || 'macos-15' }}
     secrets: inherit
+  publish-verified-retry:
+    if: ${{ inputs.reuse_verified_mac && inputs.source_ref == 'a0.6.0' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a0.6.0
+          fetch-depth: 0
+      - name: Verify build provenance and Mac input equivalence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mac_sha=6aec3db9c519164561614fb7ffdf769cafacde3c
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51049298164 --jq .head_sha)" = "$mac_sha"
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51053348446 --jq .head_sha)" = "$(git rev-parse HEAD)"
+          for job in 157617033483 157630967393 157630967895; do
+            test "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/$job --jq .conclusion)" = success
+          done
+          git diff --exit-code "$mac_sha" HEAD -- . ':(exclude).github/workflows' ':(exclude).gitignore' ':(exclude)scripts/stage-rust-upgrade.mjs' ':(exclude)tauri-preview/windows/legacy-upgrade.wxs'
+          before="$(mktemp -d)"
+          mkdir -p "$before/scripts" "$before/tauri-preview"
+          for file in package.json scripts/stage-rust-upgrade.mjs tauri-preview/tauri.upgrade.conf.json; do
+            git show "$mac_sha:$file" > "$before/$file"
+          done
+          (cd "$before" && node scripts/stage-rust-upgrade.mjs mac-arm64)
+          node scripts/stage-rust-upgrade.mjs mac-arm64
+          cmp "$before/tauri-preview/tauri.upgrade.build.json" tauri-preview/tauri.upgrade.build.json
+          cmp "$before/tauri-preview/resources/sonac-release.txt" tauri-preview/resources/sonac-release.txt
+      - name: Verify and publish the three installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download 51049298164 --name rust-upgrade-mac-arm64 --dir dist
+          gh run download 51053348446 --name rust-upgrade-win-x64 --dir dist
+          gh run download 51053348446 --name rust-upgrade-linux-x64 --dir dist
+          node scripts/rust-upgrade-release.mjs verify-all
+          gh release create a0.6.0 --verify-tag --latest --title 'a0.6.0 · Rust 전환' --notes-file docs/releases/a0.6.0.md dist/*
