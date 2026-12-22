@@ -210,3 +210,48 @@ test('DSM large attachments use the File Station Sharing API URL without inventi
   const nas=storage(profile);await nas.connect({password:'fixture'},'',false);
   assert.equal(await nas.shareFile('/home/large.zip'),'https://nas.example.test/sharing/server-issued-token');
 });
+
+test('DSM folder reads recover from a dropped idle socket without logging in again', async t => {
+  let logins = 0, reads = 0;
+  const success = data => Response.json({ success: true, data });
+  t.mock.method(require('undici'), 'fetch', async (url, { body }) => {
+    if (url.pathname === '/webapi/query.cgi') return success(methods);
+    if (body.get('method') === 'login') {
+      logins++;
+      return success({ sid: 'fixture-sid' });
+    }
+    if (body.get('method') === 'list_share') return success({ shares: [] });
+    if (++reads === 1) throw new TypeError('fetch failed', { cause: Object.assign(new Error('socket closed'), { code: 'UND_ERR_SOCKET' }) });
+    return success({ files: [{ name: 'notes.txt', path: '/Shared/notes.txt' }] });
+  });
+
+  const nas = storage(profile);
+  await nas.connect({ password: 'fixture-password' }, '', false);
+  assert.equal((await nas.list('/Shared'))[0].name, 'notes.txt');
+  assert.equal(logins, 1);
+  assert.equal(reads, 2);
+});
+
+test('late expired-session responses reuse a completed DSM renewal', async () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const source = fs.readFileSync(require.resolve('../src/main'), 'utf8');
+  const expired = Object.assign(new Error('expired'), { dsmCode: 106 });
+  let rejectStale, logins = 0;
+  const connection = {
+    abort: new AbortController(),
+    store: { connect: async () => { logins++; return { password: 'fixture' }; } }
+  };
+  const context = vm.createContext({ current: connection, sessionErrors: new Set([106]), retryNetworkAfter() {} });
+  vm.runInContext(source.slice(source.indexOf('async function operate('), source.indexOf('function runSync(')), context);
+
+  const stale = context.operate(connection, () => logins ? 'second read' : new Promise((_, reject) => { rejectStale = reject; }));
+  const first = await context.operate(connection, () => {
+    if (!logins) throw expired;
+    return 'first read';
+  });
+  rejectStale(expired);
+  assert.equal(first, 'first read');
+  assert.equal(await stale, 'second read');
+  assert.equal(logins, 1);
+});

@@ -1,12 +1,14 @@
 {
   "name": "sonac_launcher",
   "productName": "sonac launcher",
-  "version": "0.5.21",
+  "version": "0.6.0",
   "description": "Windows·macOS·Linux용 개인 파일 런처",
   "main": "src/main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
+    "migrate:rust-accounts": "node scripts/tauri-preview.mjs && electron scripts/migrate-tauri-accounts.cjs",
+    "start:rust": "node scripts/tauri-preview.mjs && cargo run --locked --manifest-path tauri-preview/Cargo.toml",
     "build": "npm run build:mac && npm run build:win",
     "build:mac": "node scripts/package.mjs mac arm64",
     "build:linux": "node scripts/package.mjs linux x64",
@@ -32,10 +34,11 @@
   "devDependencies": {
     "@electron/asar": "4.3.2",
     "@electron/fuses": "2.1.3",
+    "@tauri-apps/cli": "2.13.1",
     "electron": "45.4.1",
     "resedit": "3.1.1"
   },
-  "releaseVersion": "0.5.9.6",
+  "releaseVersion": "0.6.0",
   "overrides": {
     "@firebase/firestore": {
       "@grpc/grpc-js": "1.14.7"

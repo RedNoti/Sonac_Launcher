@@ -29,3 +29,34 @@ test('signed files retain hash verification before falling back to exclusive cop
  const bad=await downloadSelection({download:async()=>new Response('wrong')},[{name:'bad.mp4',path:'/bad.mp4',size:5,sha256}],root,signal());
  assert.equal(bad.errors,1);await assert.rejects(fs.stat(path.join(root,'bad.mp4')),{code:'ENOENT'});
 });
+
+test('interrupted downloads retry before committing and clean up partial files', async t => {
+  const root = await fixture(t);
+  const { downloadFile } = require('../src/sync/sync');
+  const destination = path.join(root, 'keep.txt');
+  await fs.writeFile(destination, 'previous');
+  let attempts = 0;
+  const store = {
+    async download() {
+      attempts++;
+      assert.equal(await fs.readFile(destination, 'utf8'), 'previous');
+      assert.deepEqual(await fs.readdir(root), ['keep.txt']);
+      if (attempts === 2) return new Response('complete');
+      let sent = false;
+      return new Response(new ReadableStream({
+        pull(controller) {
+          if (sent) controller.error(new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } }));
+          else {
+            sent = true;
+            controller.enqueue(Buffer.from('partial'));
+          }
+        }
+      }));
+    }
+  };
+  const row = { name: 'keep.txt', path: '/Shared/keep.txt', size: 8, sha256: createHash('sha256').update('complete').digest('hex') };
+  assert.equal(await downloadFile(store, row, destination, { root, replace: true, signal: signal() }), true);
+  assert.equal(await fs.readFile(destination, 'utf8'), 'complete');
+  assert.deepEqual(await fs.readdir(root), ['keep.txt']);
+  assert.equal(attempts, 2);
+});

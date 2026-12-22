@@ -6,7 +6,7 @@ const { createWriteStream } = require('node:fs');
 const { createHash, randomUUID } = require('node:crypto');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const { childPath, networkFailure } = require('../nas/storage');
+const { childPath, networkFailure, retryStorageRead } = require('../nas/storage');
 const { manifestName, safeName, readSignedFiles } = require('../nas/nas-integrity');
 const { sha256 } = require('../updates/update-manifest');
 
@@ -114,21 +114,7 @@ async function guardedFolder(root, folder, create = false) {
   return true;
 }
 
-async function downloadFile(store, row, destination, { signal, replace = false, root, transfer, decide } = {}) {
-  const folder = path.dirname(destination);
-  if (root && !await guardedFolder(root, folder)) throw new Error('저장 폴더를 찾을 수 없습니다.');
-  const existing = await getStat(destination);
-  if (existing && !existing.isFile()) throw new Error('저장 위치에 같은 이름의 폴더 또는 링크가 있습니다.');
-  if (existing && !replace && !decide) {
-    if (row.sha256 && (existing.size !== row.size || await sha256(destination) !== row.sha256)) {
-      throw new Error('기존 로컬 파일이 NAS 서명 목록과 다릅니다. 기존 파일을 보존했습니다.');
-    }
-    return false;
-  }
-  if (existing && !replace && decide?.inspect && !decide.inspect({
-    localModified: existing.mtimeMs, remoteModified: row.modified ?? null
-  })) return false;
-  const temp = path.join(folder, '.sonac-' + randomUUID() + '.part');
+async function receiveFile(store, row, temp, { signal, root, folder, transfer }) {
   const response = await store.download(row.path, signal);
   try {
     if (!response.body) throw new Error('서버가 파일 내용을 반환하지 않았습니다.');
@@ -154,6 +140,35 @@ async function downloadFile(store, row, destination, { signal, replace = false, 
       throw new Error('다운로드한 크기가 파일 목록과 다릅니다. 새로고침 후 다시 시도하세요.');
     }
     if (hash && hash.digest('hex') !== row.sha256) throw new Error('NAS 파일의 SHA-256이 서명 목록과 다릅니다.');
+  } finally {
+    if (response.body && !response.body.locked) await response.body.cancel().catch(() => {});
+  }
+}
+
+async function downloadFile(store, row, destination, { signal, replace = false, root, transfer, decide } = {}) {
+  const folder = path.dirname(destination);
+  if (root && !await guardedFolder(root, folder)) throw new Error('저장 폴더를 찾을 수 없습니다.');
+  const existing = await getStat(destination);
+  if (existing && !existing.isFile()) throw new Error('저장 위치에 같은 이름의 폴더 또는 링크가 있습니다.');
+  if (existing && !replace && !decide) {
+    if (row.sha256 && (existing.size !== row.size || await sha256(destination) !== row.sha256)) {
+      throw new Error('기존 로컬 파일이 NAS 서명 목록과 다릅니다. 기존 파일을 보존했습니다.');
+    }
+    return false;
+  }
+  if (existing && !replace && decide?.inspect && !decide.inspect({
+    localModified: existing.mtimeMs, remoteModified: row.modified ?? null
+  })) return false;
+  const temp = path.join(folder, '.sonac-' + randomUUID() + '.part');
+  try {
+    await retryStorageRead(async () => {
+      try {
+        await receiveFile(store, row, temp, { signal, root, folder, transfer });
+      } catch (error) {
+        await fs.rm(temp, { force: true });
+        throw error;
+      }
+    }, signal);
     signal?.throwIfAborted();
     if (root && !await guardedFolder(root, folder)) throw new Error('저장 폴더를 찾을 수 없습니다.');
     if (existing && decide && !replace) {
@@ -189,7 +204,6 @@ async function downloadFile(store, row, destination, { signal, replace = false, 
     }
     return true;
   } finally {
-    if (response.body && !response.body.locked) await response.body.cancel().catch(() => {});
     await fs.rm(temp, { force: true });
   }
 }
@@ -350,7 +364,9 @@ async function downloadSelection(store, entries, directory, signal, transfer) {
     } catch (error) {
       signal.throwIfAborted();
       result.errors++;
-      result.message ||= entry.name + ' · ' + (error.code ? '로컬 파일에 접근할 수 없습니다. (' + error.code + ')' : error.message);
+      const message = networkFailure(error) ? 'NAS 연결을 다시 시도했지만 다운로드하지 못했습니다. ' + error.message :
+        error.code ? '로컬 파일에 접근할 수 없습니다. (' + error.code + ')' : error.message;
+      result.message ||= entry.name + ' · ' + message;
     }
   }
   return result;

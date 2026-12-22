@@ -1,16 +1,38 @@
 {
-  "productName": "sonac launcher Tauri preview",
-  "version": "0.2.0",
+  "productName": "sonac launcher Rust Preview",
+  "version": "0.6.0",
   "identifier": "kr.sonac.launcher.preview",
-  "build": { "frontendDist": "../.tauri-preview-ui" },
+  "build": {
+    "frontendDist": "../.tauri-preview-ui"
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "title": "sonac launcher · Tauri 미리보기", "width": 1120, "height": 820 }
+      {
+        "title": "sonac launcher · a0.6.0 Rust 시험판",
+        "width": 1120,
+        "height": 820
+      }
     ],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
     }
   },
-  "bundle": { "active": false, "icon": ["../src/ui/assets/app.png", "../src/ui/assets/app.ico"] }
+  "bundle": {
+    "active": true,
+    "icon": [
+      "../src/ui/assets/app.png",
+      "../src/ui/assets/app.ico"
+    ],
+    "targets": [
+      "msi",
+      "dmg",
+      "deb"
+    ],
+    "publisher": "Sonac Studio",
+    "shortDescription": "Sonac Launcher Rust preview",
+    "macOS": {
+      "signingIdentity": "-"
+    }
+  }
 }

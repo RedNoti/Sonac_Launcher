@@ -15,6 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   windows-check:
+    if: ${{ !endsWith(github.ref_name, '-rust-preview') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +29,7 @@ jobs:
       - run: npm run check
       - run: node --test test/update-manifest.test.js
   linux:
+    if: ${{ !endsWith(github.ref_name, '-rust-preview') }}
     runs-on: ubuntu-24.04
     env:
       SONAC_RELEASE_CHANNEL: a
@@ -123,3 +125,7 @@ jobs:
       - name: Remove release credentials
         if: always()
         run: rm -f .sonac-update-key.pem firebase-config.cjs
+  rust-preview:
+    if: ${{ endsWith(github.ref_name, '-rust-preview') }}
+    uses: ./.github/workflows/rust-preview-release.yml
+    secrets: inherit

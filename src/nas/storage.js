@@ -8,15 +8,29 @@ const requestQueue = new StorageQueue();
 const transferQueue = new StorageQueue();
 
 const { randomUUID } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
 const { openAsBlob } = require('node:fs');
 const { SaxesParser } = require('saxes');
 
 const networkCodes = new Set(['SONAC_NETWORK', 'EAI_AGAIN', 'ENOTFOUND', 'ENETUNREACH', 'ENETDOWN',
-  'EHOSTUNREACH', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE',
+  'EHOSTUNREACH', 'EHOSTDOWN', 'ENETRESET', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE',
   'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET']);
 
 function networkFailure(error) {
-  return networkCodes.has(error?.code) || networkCodes.has(error?.cause?.code);
+  return error?.name === 'TimeoutError' || networkCodes.has(error?.code) || networkCodes.has(error?.cause?.code);
+}
+
+async function retryStorageRead(read, signal) {
+  signal?.throwIfAborted();
+  try {
+    return await read();
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (!networkFailure(error)) throw error;
+    await delay(750, undefined, { signal });
+    signal?.throwIfAborted();
+    return read();
+  }
 }
 
 const APIS = {
@@ -121,7 +135,7 @@ async function sendRequest(url, options, signal, limit) {
       throw new Error('서버의 TLS 인증서를 확인할 수 없습니다. 인증서에 등록된 도메인과 신뢰 체인을 확인하세요.');
     }
     if (error instanceof TypeError) {
-      const failure = new Error('저장소에 연결할 수 없습니다. 주소, 포트, 네트워크를 확인하세요.');
+      const failure = new Error('저장소에 연결할 수 없습니다. 주소, 포트, 네트워크를 확인하세요.', { cause: error.cause });
       if (networkFailure(error)) failure.code = 'SONAC_NETWORK';
       throw failure;
     }
@@ -141,7 +155,9 @@ async function checked(response) {
     413: '서버의 업로드 크기 제한을 초과했습니다.',
     507: '저장소 공간이 부족합니다.'
   };
-  throw new Error(`${errors[response.status] || '저장소 요청에 실패했습니다.'} (HTTP ${response.status})`);
+  const error = new Error(`${errors[response.status] || '저장소 요청에 실패했습니다.'} (HTTP ${response.status})`);
+  if ([502, 503, 504].includes(response.status)) error.code = 'SONAC_NETWORK';
+  throw error;
 }
 
 async function responseText(response, limit = 8 * 1024 * 1024) {
@@ -323,9 +339,9 @@ class Synology {
     const fields = root ? {} : { additional: '["size","time"]', folder_path: JSON.stringify(folder) };
     let offset = 0;
     do {
-      const data = await dsmJSON(await this.post('list', root ? 'list_share' : 'list', {
+      const data = await retryStorageRead(async () => dsmJSON(await this.post('list', root ? 'list_share' : 'list', {
         ...fields, offset: String(offset), limit: '250'
-      }, signal));
+      }, signal)), signal);
       const rows = root ? data?.shares : data?.files;
       if (!Array.isArray(rows)) throw new Error('DSM 파일 목록 응답이 올바르지 않습니다.');
       for (const row of rows) {
@@ -637,4 +653,4 @@ function storage(profile) {
   return profile.provider === 'synology' ? new Synology(profile) : new WebDAV(profile);
 }
 
-module.exports = { storage, endpoint, remotePath, childPath, openAsBlob, networkFailure };
+module.exports = { storage, endpoint, remotePath, childPath, openAsBlob, networkFailure, retryStorageRead };

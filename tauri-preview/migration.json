@@ -1,0 +1,164 @@
+{
+  "target": "a0.6.0",
+  "scope": "기존 데스크톱 UI·UX·기능 전체 Rust 이전 후 배포 및 Electron 실행 코드 정리",
+  "platforms": [
+    "windows-x64-msi",
+    "macos-arm64-dmg",
+    "linux-x64-deb"
+  ],
+  "acceptance": [
+    {
+      "id": "desktop-feature-parity",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "legacy-settings-and-saved-accounts",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "nas-long-session-and-large-transfers",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "sync-conflicts-and-signed-folders",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "windows-install-and-upgrade",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "macos-install-and-upgrade",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "linux-install-and-terminal",
+      "passed": false,
+      "evidence": ""
+    },
+    {
+      "id": "existing-update-key-and-manifests",
+      "passed": false,
+      "evidence": ""
+    }
+  ],
+  "requiredApis": [
+    "mailState",
+    "mailTest",
+    "mailAdd",
+    "mailSync",
+    "mailRead",
+    "mailAction",
+    "mailSend",
+    "mailRemove",
+    "mailLogout",
+    "mailAttachPick",
+    "mailAttachNas",
+    "mailAttachRelease",
+    "state",
+    "nasAdminStatus",
+    "nasAdminRead",
+    "setUsageMode",
+    "setPreference",
+    "login",
+    "logout",
+    "switchNas",
+    "list",
+    "listLocal",
+    "chooseLocal",
+    "settings",
+    "sync",
+    "syncAll",
+    "layout",
+    "upload",
+    "download",
+    "delete",
+    "mkdir",
+    "renameFile",
+    "extractArchive",
+    "moveNas",
+    "preview",
+    "mediaFolder",
+    "musicMetadata",
+    "mediaPlay",
+    "mediaCompatible",
+    "mediaSubtitle",
+    "closePreview",
+    "checkUpdate",
+    "installUpdate",
+    "openLink",
+    "uninstallMac",
+    "terminal",
+    "remoteWrites",
+    "serverUpdaterLogin",
+    "serverUpdaterLogout",
+    "serverUpdaterRestore",
+    "serverFileAdd",
+    "serverFileRemove",
+    "serverFileOpen",
+    "serverMonitorSettings",
+    "serverMonitorTarget",
+    "serverMonitorCheck",
+    "aiHistory",
+    "aiManageChat",
+    "aiPickFiles",
+    "aiSaveFile",
+    "aiChat",
+    "aiTitle",
+    "aiCancel",
+    "serverAssets",
+    "serverDeploy",
+    "serverRun",
+    "serverStop",
+    "serverLogs",
+    "serverDeploymentFolder",
+    "serverDataFolder",
+    "serverGitHubConnect",
+    "serverGitHubDisconnect",
+    "serverGitHubRepos",
+    "githubConnect",
+    "githubDisconnect",
+    "githubRepos",
+    "githubCommit",
+    "githubTrack",
+    "areaGroupSave",
+    "areaGroupRemove",
+    "areaGroupMove",
+    "folderFavorite",
+    "areaFolder",
+    "areaSave",
+    "areaRemove",
+    "areaRun"
+  ],
+  "upgradeCompatibility": {
+    "channel": "a",
+    "repository": "RedNoti/Sonac_Launcher",
+    "updatePublicKey": ".github/update-public-key.pem",
+    "macOS": {
+      "bundleIdentifier": "kr.sonac.launcher",
+      "bundleName": "sonac launcher.app",
+      "architecture": "arm64"
+    },
+    "windows": {
+      "upgradeCode": "7C25AAD1-DC1E-585F-A96E-895F79498345",
+      "executable": "sonac launcher.exe",
+      "releaseMarker": "resources/sonac-release.txt",
+      "preserveInstallFolder": true
+    },
+    "linux": {
+      "packageName": "sonac-launcher",
+      "architecture": "amd64",
+      "updateMode": "manual-deb"
+    },
+    "credentials": {
+      "keepLegacyDataUntilVerified": true,
+      "doNotExportPlaintextFiles": true
+    }
+  }
+}

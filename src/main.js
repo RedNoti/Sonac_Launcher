@@ -755,13 +755,16 @@ function uploadToNas(connection, folder, name, blob, options = {}) {
 async function operate(connection, action) {
   const signal = connection.abort.signal;
   try {
+    if (connection.reconnect) await connection.reconnect;
+    signal.throwIfAborted();
+    const revision = connection.sessionRevision;
     try {
       return await action(connection.store, signal);
     } catch (error) {
       signal.throwIfAborted();
       if (!sessionErrors.has(error.dsmCode)) throw error;
     }
-    await renewSession(connection, signal);
+    if (connection.reconnect || connection.sessionRevision === revision) await renewSession(connection, signal);
     signal.throwIfAborted();
     return await action(connection.store, signal);
   } catch (error) {
@@ -773,7 +776,10 @@ async function operate(connection, action) {
 async function renewSession(connection, signal) {
   connection.reconnect ??= connection.store
     .connect(connection.secret, '', connection.remember, signal)
-    .then(secret => { connection.secret = secret; })
+    .then(secret => {
+      connection.secret = secret;
+      connection.sessionRevision = (connection.sessionRevision ?? 0) + 1;
+    })
     .finally(() => { connection.reconnect = null; });
   try {
     await connection.reconnect;
