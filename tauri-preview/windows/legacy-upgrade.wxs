@@ -217,14 +217,14 @@
             </Component>
             {{/if}}
             <Directory Id="SonacReleaseResources" Name="resources">
-                <Component Id="SonacReleaseMarker" Guid="*" Win64="$(var.Win64)">
+                <Component Id="SonacReleaseMarker" Guid="0C850C4E-2E4C-5214-B743-52C013197ADB" Win64="$(var.Win64)">
                     <File Id="SonacReleaseMarkerFile" Source="__SONAC_RELEASE_MARKER__"/>
                     <RegistryValue Root="HKCU" Key="Software\Sonac\Launcher\Components" Name="RustReleaseMarker" Type="integer" Value="1" KeyPath="yes"/>
                     <RemoveFolder Id="RemoveSonacReleaseResources" On="uninstall"/>
                 </Component>
             </Directory>
             <Directory Id="SonacReleaseLicenses" Name="licenses">
-                <Component Id="SonacInstallerLicense" Guid="*" Win64="$(var.Win64)">
+                <Component Id="SonacInstallerLicense" Guid="9218DA68-C34D-59CE-8443-ED8B8E14E7A2" Win64="$(var.Win64)">
                     <File Id="SonacInstallerLicenseFile" Name="Tauri-installer-MIT.txt" Source="__SONAC_INSTALLER_LICENSE__"/>
                     <RegistryValue Root="HKCU" Key="Software\Sonac\Launcher\Components" Name="RustInstallerLicense" Type="integer" Value="1" KeyPath="yes"/>
                     <RemoveFolder Id="RemoveSonacReleaseLicenses" On="uninstall"/>
