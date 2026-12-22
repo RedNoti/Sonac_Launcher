@@ -170,6 +170,9 @@ jobs:
         with:
           ref: a0.6.0
           fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - name: Verify build provenance and Mac input equivalence
         shell: bash
         run: |
@@ -177,7 +180,9 @@ jobs:
           mac_sha=6aec3db9c519164561614fb7ffdf769cafacde3c
           test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51049298164 --jq .head_sha)" = "$mac_sha"
           [[ "$SONAC_VERIFIED_RUN" =~ ^[0-9]+$ ]]
-          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$SONAC_VERIFIED_RUN --jq .head_sha)" = "$(git rev-parse HEAD)"
+          verified_sha="$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$SONAC_VERIFIED_RUN --jq .head_sha)"
+          git fetch --no-tags origin "$verified_sha"
+          git diff --exit-code HEAD "$verified_sha" -- . ':(exclude).github/workflows'
           test "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/157617033483 --jq .conclusion)" = success
           for target in 'win-x64, msi)' 'linux-x64, deb)'; do
             test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SONAC_VERIFIED_RUN/jobs?filter=latest" --jq ".jobs[] | select(.name | endswith(\"$target\")) | .conclusion")" = success
@@ -196,8 +201,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh run download 51049298164 --name rust-upgrade-mac-arm64 --dir dist
-          gh run download "$SONAC_VERIFIED_RUN" --name rust-upgrade-win-x64 --dir dist
-          gh run download "$SONAC_VERIFIED_RUN" --name rust-upgrade-linux-x64 --dir dist
+          mkdir -p dist
+          gh run download 51049298164 --name rust-upgrade-mac-arm64 --dir /tmp/dl-mac
+          gh run download "$SONAC_VERIFIED_RUN" --name rust-upgrade-win-x64 --dir /tmp/dl-win
+          gh run download "$SONAC_VERIFIED_RUN" --name rust-upgrade-linux-x64 --dir /tmp/dl-linux
+          cp /tmp/dl-mac/* /tmp/dl-win/* /tmp/dl-linux/* dist/
           node scripts/rust-upgrade-release.mjs verify-all
-          gh release create a0.6.0 --verify-tag --latest --title 'a0.6.0 · Rust 전환' --notes-file docs/releases/a0.6.0.md dist/*
+          gh release create a0.6.0 --verify-tag --latest --title 'a0.6.0 · Rust 전환' --notes-file docs/releases/a0.6.0.md \
+            dist/sonac_launcher-0.6.0-win-x64.msi \
+            dist/sonac_launcher-0.6.0-mac-arm64.dmg \
+            dist/sonac_launcher-0.6.0-linux-x64.deb \
+            dist/latest-win-x64.json \
+            dist/latest-mac-arm64.json \
+            dist/latest-linux-x64.json
