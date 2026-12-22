@@ -38,3 +38,5 @@ Windows 검사는 2026-12-15 08:08:19 KST에 끝났고 Mac의 Set up job은 08:0
 기본 브랜치 직접 푸시는 자동 승인 검토에서 차단됐으므로 기본 브랜치를 변경하지 않았습니다. 시험판 브랜치의 워크플로가 `source_ref=a0.6.0-rust-preview`를 받아 원래 태그의 소스만 체크아웃하도록 수정하고, `release.yml --ref codex/rust-preview-a0.6.0 -f source_ref=a0.6.0-rust-preview`로 [새 실행 51043027531](https://github.com/RedNoti/Sonac_Launcher/actions/runs/51043027531)을 시작했습니다. 새 실행은 Apple Silicon 러너를 배정받아 실제 컴파일 단계로 진행했습니다. 브랜치 전환 자체가 호스트 용량 문제를 해결했다고 단정하지 않습니다.
 
 시험판은 `a0.6.0-rust-preview` 태그와 `preview-*.json`을 사용합니다. 기존 자동 업데이트 파서는 해당 태그를 버전으로 인식하지 않으며, 시험판을 기존 Electron 사용자에게 자동 적용하지 않습니다. 원래 태그는 이동하지 않았습니다.
+
+새 실행 51043027531은 Windows·Mac·Linux 빌드와 게시 작업까지 모두 성공했습니다. [공개 시험판](https://github.com/RedNoti/Sonac_Launcher/releases/tag/a0.6.0-rust-preview)에 설치 파일 3개와 서명 매니페스트 3개가 첨부됐습니다. 세 실제 첨부 파일을 다시 내려받아 기존 공개키 서명·크기·SHA-256을 확인했으며, 정규 latest 릴리스는 a0.5.9.6으로 유지됐습니다. MSI ProductVersion과 Mac CFBundleVersion·CFBundleShortVersionString은 패키지 검사에서 모두 0.6.0으로 확인됐습니다. Windows 실제 설치·실사용 검증과 전체 기능 전환 검증은 별도입니다.
