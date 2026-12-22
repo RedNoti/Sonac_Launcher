@@ -21,6 +21,10 @@ on:
         description: Run that passed Windows and Linux builds for the current tag
         type: string
         required: false
+      package_checks_only:
+        description: Skip the live upgrade smoke test for this dispatch
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -150,6 +154,7 @@ jobs:
     with:
       source_ref: ${{ inputs.source_ref || github.ref }}
       mac_image: ${{ inputs.mac_image == 'macos-26' && 'macos-26' || 'macos-15' }}
+      package_checks_only: ${{ inputs.package_checks_only == true }}
     secrets: inherit
   publish-verified-retry:
     if: ${{ inputs.reuse_verified_mac && inputs.source_ref == 'a0.6.0' }}
