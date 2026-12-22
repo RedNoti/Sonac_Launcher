@@ -55,6 +55,7 @@ jobs:
         with:
           workspaces: tauri-preview
           key: ${{ matrix.target }}
+          cache-on-failure: true
       - name: Install Linux prerequisites
         if: runner.os == 'Linux'
         run: |
@@ -74,6 +75,7 @@ jobs:
           SONAC_UPDATE_KEY: ${{ secrets.SONAC_UPDATE_KEY }}
         run: node scripts/rust-upgrade-release.mjs prepare ${{ matrix.artifact }}
       - name: Verify upgrade from the existing Electron installer
+        timeout-minutes: 7
         if: runner.os != 'Linux'
         env:
           GH_TOKEN: ${{ github.token }}

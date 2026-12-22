@@ -9,7 +9,8 @@ const {installerScripts}=require('../src/updates/updater');
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'sonac-upgrade-test-'));
 const old=path.join(root,'old');await fs.mkdir(old);
 const suffix=process.platform==='win32'?'win-x64.msi':'mac-arm64.dmg';
-exec('gh',['release','download','a0.5.9.6','--repo','RedNoti/Sonac_Launcher','--pattern','*'+suffix,'--dir',old],{stdio:'inherit'});
+console.log('Downloading the published a0.5.9.6 installer.');
+exec('gh',['release','download','a0.5.9.6','--repo','RedNoti/Sonac_Launcher','--pattern','*'+suffix,'--dir',old],{stdio:'inherit',timeout:120000});
 const previous=path.join(old,(await fs.readdir(old)).find(name=>name.endsWith(suffix)));
 const incoming=path.resolve('dist','sonac_launcher-0.6.0-'+suffix);
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH|PRIVATE_KEY/iu.test(key)));
@@ -23,22 +24,34 @@ await fs.mkdir(legacyDirectory,{recursive:true});await fs.writeFile(legacyFile,o
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function waitFor(check,ms=120000){const start=Date.now();while(!await check()){if(Date.now()-start>ms)throw Error('Upgrade verification timed out.');await sleep(250);}}
 async function exists(file){try{await fs.access(file);return true;}catch{return false;}}
-async function run(program,args,options={}){await new Promise((resolve,reject)=>{const child=spawn(program,args,{env,stdio:'inherit',...options});child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(Error(program+' exited '+code)));});}
+async function run(program,args,options={}) {
+  await new Promise((resolve,reject)=>{
+    const child=spawn(program,args,{env,stdio:'inherit',...options});
+    const timer=setTimeout(()=>{child.kill();reject(Error(program+' timed out.'));},120000);
+    child.on('error',error=>{clearTimeout(timer);reject(error);});
+    child.on('exit',code=>{clearTimeout(timer);code===0?resolve():reject(Error(program+' exited '+code));});
+  });
+}
 let parent;
 try{
   if(process.platform==='win32'){
     const destination=path.join(root,'custom install folder');
-    await run('msiexec.exe',['/i',previous,'/qn','/norestart','SONAC_UPDATE=1','INSTALLFOLDER='+destination,'/L*v',path.join(root,'old-msi.log')]);
+    const log=path.join(root,'old-msi.log');
+    console.log('Installing a0.5.9.6 into a custom Windows directory.');
+    await run(path.join(env.SystemRoot,'System32','msiexec.exe'),
+      ['/i',`"${previous}"`,'/qn','/norestart','SONAC_UPDATE=1',`INSTALLFOLDER="${destination}"`,'/L*v',`"${log}"`],
+      {windowsVerbatimArguments:true});
     const installed=path.join(destination,'sonac launcher.exe');
     if(!await exists(installed)||!await exists(path.join(destination,'resources','app.asar')))throw Error('Legacy Electron fixture was not installed into the requested folder.');
     const work=path.join(root,'helper');const logs=path.join(root,'logs');await fs.mkdir(work);await fs.mkdir(logs);
     const script=path.join(work,'install.ps1');await fs.writeFile(script,installerScripts.windows);
+    console.log('Running the existing hidden PowerShell update helper.');
     parent=spawn(process.execPath,['-e','setTimeout(()=>{},120000)'],{env,stdio:'ignore'});
     const helper=spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',script,String(parent.pid),incoming,'1',work,logs,'a0.6.0',installed],{env,stdio:'inherit',windowsHide:true});
-    const stopped=new Promise((resolve,reject)=>{helper.on('error',reject);helper.on('exit',code=>code===0?resolve():reject(Error('Upgrade helper exited '+code)));});
+    const helperLog=path.join(logs,'install-result.txt');
     await waitFor(()=>exists(path.join(work,'helper-ready')));parent.kill();
-    await stopped;
-    const result=(await fs.readFile(path.join(logs,'install-result.txt'),'utf8')).trim();
+    await waitFor(()=>exists(helperLog));
+    const result=(await fs.readFile(helperLog,'utf8')).trim();
     if(result!=='0')throw Error('Legacy updater helper reported '+result);
     if((await fs.readFile(path.join(destination,'resources','sonac-release.txt'),'utf8')).trim()!=='a0.6.0')throw Error('Installed release marker mismatch.');
     if(await exists(path.join(destination,'resources','app.asar')))throw Error('Old Electron runtime was not removed by the MSI upgrade.');
