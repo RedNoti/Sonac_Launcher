@@ -1,0 +1,82 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {spawn,execFileSync as exec} from 'node:child_process';
+import {createRequire} from 'node:module';
+import {createHash} from 'node:crypto';
+const require=createRequire(import.meta.url);
+const {installerScripts}=require('../src/updates/updater');
+const root=await fs.mkdtemp(path.join(os.tmpdir(),'sonac-upgrade-test-'));
+const old=path.join(root,'old');await fs.mkdir(old);
+const suffix=process.platform==='win32'?'win-x64.msi':'mac-arm64.dmg';
+exec('gh',['release','download','a0.5.9.6','--repo','RedNoti/Sonac_Launcher','--pattern','*'+suffix,'--dir',old],{stdio:'inherit'});
+const previous=path.join(old,(await fs.readdir(old)).find(name=>name.endsWith(suffix)));
+const incoming=path.resolve('dist','sonac_launcher-0.6.0-'+suffix);
+const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH|PRIVATE_KEY/iu.test(key)));
+const smoke=path.join(root,'restarted.json');env.SONAC_UPGRADE_SMOKE_OUTPUT=smoke;
+const legacyDirectory=process.platform==='win32'?path.join(process.env.APPDATA,'sonac launcher'):path.join(os.homedir(),'Library/Application Support/sonac launcher');
+const legacyFile=path.join(legacyDirectory,'settings.json');
+const profile={provider:'synology',url:'https://nas.example.test',user:'fixture'};
+const account=createHash('sha256').update(JSON.stringify(profile)).digest('hex');
+const original=JSON.stringify({version:1,lightMode:true,connections:[{profile}],workspaces:{[account]:{remote:'/Shared',local:path.join(root,'local files'),areas:[],syncGroups:[]}}});
+await fs.mkdir(legacyDirectory,{recursive:true});await fs.writeFile(legacyFile,original);
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function waitFor(check,ms=120000){const start=Date.now();while(!await check()){if(Date.now()-start>ms)throw Error('Upgrade verification timed out.');await sleep(250);}}
+async function exists(file){try{await fs.access(file);return true;}catch{return false;}}
+async function run(program,args,options={}){await new Promise((resolve,reject)=>{const child=spawn(program,args,{env,stdio:'inherit',...options});child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(Error(program+' exited '+code)));});}
+let parent;
+try{
+  if(process.platform==='win32'){
+    const destination=path.join(root,'custom install folder');
+    await run('msiexec.exe',['/i',previous,'/qn','/norestart','SONAC_UPDATE=1','INSTALLFOLDER='+destination,'/L*v',path.join(root,'old-msi.log')]);
+    const installed=path.join(destination,'sonac launcher.exe');
+    if(!await exists(installed)||!await exists(path.join(destination,'resources','app.asar')))throw Error('Legacy Electron fixture was not installed into the requested folder.');
+    const work=path.join(root,'helper');const logs=path.join(root,'logs');await fs.mkdir(work);await fs.mkdir(logs);
+    const script=path.join(work,'install.ps1');await fs.writeFile(script,installerScripts.windows);
+    parent=spawn(process.execPath,['-e','setTimeout(()=>{},120000)'],{env,stdio:'ignore'});
+    const helper=spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',script,String(parent.pid),incoming,'1',work,logs,'a0.6.0',installed],{env,stdio:'inherit',windowsHide:true});
+    const stopped=new Promise((resolve,reject)=>{helper.on('error',reject);helper.on('exit',code=>code===0?resolve():reject(Error('Upgrade helper exited '+code)));});
+    await waitFor(()=>exists(path.join(work,'helper-ready')));parent.kill();
+    await stopped;
+    const result=(await fs.readFile(path.join(logs,'install-result.txt'),'utf8')).trim();
+    if(result!=='0')throw Error('Legacy updater helper reported '+result);
+    if((await fs.readFile(path.join(destination,'resources','sonac-release.txt'),'utf8')).trim()!=='a0.6.0')throw Error('Installed release marker mismatch.');
+    if(await exists(path.join(destination,'resources','app.asar')))throw Error('Old Electron runtime was not removed by the MSI upgrade.');
+    await waitFor(()=>exists(smoke));
+    const app=JSON.parse(await fs.readFile(smoke));
+    if(app.version!=='0.6.0'||app.identifier!=='kr.sonac.launcher'||path.resolve(app.executable).toLowerCase()!==path.resolve(installed).toLowerCase()||app.profiles!==1||app.workspaces!==1||app.lightMode!==true)throw Error('Rust relaunch or settings migration verification failed.');
+    console.log('Verified Electron a0.5.9.6 -> Rust a0.6.0: custom install folder, helper-ready handshake, same MSI family, release marker, removal of Electron and automatic Rust relaunch.');
+  }else if(process.platform==='darwin'){
+    const mount=path.join(root,'old-mount');await fs.mkdir(mount);
+    exec('hdiutil',['attach','-readonly','-nobrowse','-noautoopen','-mountpoint',mount,previous],{stdio:'pipe'});
+    const bundle=path.join(root,'sonac launcher.app');
+    try{exec('ditto',[path.join(mount,'sonac launcher.app'),bundle]);}finally{exec('hdiutil',['detach',mount],{stdio:'pipe'});}
+    const work=path.join(root,'helper');await fs.mkdir(work);const script=path.join(work,'install.sh');await fs.writeFile(script,installerScripts.mac);
+    parent=spawn('/bin/sleep',['120'],{env,stdio:'ignore'});
+    const updating=run('/bin/sh',[script,String(parent.pid),incoming,bundle,'1',work]);
+    await sleep(500);parent.kill();await updating;
+    const info=path.join(bundle,'Contents/Info.plist');
+    for(const key of ['CFBundleVersion','CFBundleShortVersionString'])if(exec('plutil',['-extract',key,'raw','-o','-',info],{encoding:'utf8'}).trim()!=='0.6.0')throw Error('Upgraded Mac bundle version mismatch.');
+    if(exec('plutil',['-extract','CFBundleIdentifier','raw','-o','-',info],{encoding:'utf8'}).trim()!=='kr.sonac.launcher')throw Error('Mac bundle identity mismatch.');
+    exec('codesign',['--verify','--deep','--strict',bundle],{stdio:'pipe'});
+    if(await exists(path.join(bundle,'Contents/Frameworks/Electron Framework.framework')))throw Error('Electron framework remained in the new app bundle.');
+    const executable=path.join(bundle,'Contents/MacOS/sonac launcher');
+    let launched;
+    await waitFor(async()=>{
+      if(await exists(smoke))return true;
+      const processes=exec('/bin/ps',['-axo','pid=,command='],{encoding:'utf8'});
+      launched=processes.split('\n').map(line=>/^\s*(\d+)\s+(.*)$/u.exec(line)).find(row=>row&&row[2].includes(executable));
+      return !!launched;
+    });
+    if(!await exists(smoke)){
+      // LaunchServices can omit the caller's environment. Prove its GUI launch
+      // first, then run the isolated migration probe with an explicit environment.
+      process.kill(Number(launched[1]));
+      await run(executable,[]);
+    }
+    const app=JSON.parse(await fs.readFile(smoke));if(app.version!=='0.6.0'||app.identifier!=='kr.sonac.launcher'||app.profiles!==1||app.workspaces!==1||app.lightMode!==true)throw Error('Mac Rust relaunch or settings migration verification failed.');
+    console.log('Verified Electron a0.5.9.6 -> Rust a0.6.0: existing app path, bundle identity, code signature, bundle replacement and automatic Rust relaunch.');
+  }else throw Error('Upgrade smoke is supported on Windows and Mac.');
+  if(await fs.readFile(legacyFile,'utf8')!==original)throw Error('Legacy settings were modified during the upgrade.');
+  console.log('Verified original settings preserved and NAS profiles/workspaces/theme migrated by the restarted Rust app.');
+}finally{parent?.kill();console.log('Upgrade smoke diagnostics: '+root);}

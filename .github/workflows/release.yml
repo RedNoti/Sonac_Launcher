@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   windows-check:
-    if: ${{ !endsWith(github.ref_name, '-rust-preview') && !endsWith(inputs.source_ref, '-rust-preview') }}
+    if: ${{ !startsWith(github.ref_name, 'a0.6.') && !startsWith(inputs.source_ref, 'a0.6.') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +29,7 @@ jobs:
       - run: npm run check
       - run: node --test test/update-manifest.test.js
   linux:
-    if: ${{ !endsWith(github.ref_name, '-rust-preview') && !endsWith(inputs.source_ref, '-rust-preview') }}
+    if: ${{ !startsWith(github.ref_name, 'a0.6.') && !startsWith(inputs.source_ref, 'a0.6.') }}
     runs-on: ubuntu-24.04
     env:
       SONAC_RELEASE_CHANNEL: a
@@ -128,6 +128,12 @@ jobs:
   rust-preview:
     if: ${{ endsWith(github.ref_name, '-rust-preview') || endsWith(inputs.source_ref, '-rust-preview') }}
     uses: ./.github/workflows/rust-preview-release.yml
+    with:
+      source_ref: ${{ inputs.source_ref || github.ref }}
+    secrets: inherit
+  rust-upgrade:
+    if: ${{ (startsWith(github.ref_name, 'a0.6.') || startsWith(inputs.source_ref, 'a0.6.')) && !endsWith(github.ref_name, '-rust-preview') && !endsWith(inputs.source_ref, '-rust-preview') }}
+    uses: ./.github/workflows/rust-upgrade-release.yml
     with:
       source_ref: ${{ inputs.source_ref || github.ref }}
     secrets: inherit

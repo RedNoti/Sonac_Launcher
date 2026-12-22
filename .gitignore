@@ -12,3 +12,5 @@ tauri-preview/gen/
 /server-auth.json
 /firebase-config.cjs
 /exaone-config.json
+tauri-preview/tauri.upgrade.build.json
+tauri-preview/resources/sonac-release.txt

@@ -441,4 +441,4 @@ function createUpdater({ version, channel = 'R', publicKey, repository, publish,
   };
 }
 
-module.exports = { createUpdater, discoverReleases, launchWindowsHelper, releaseAsset, selectRelease, windowsInstallNotice };
+module.exports = { installerScripts: { mac: macInstaller, windows: windowsInstaller }, createUpdater, discoverReleases, launchWindowsHelper, releaseAsset, selectRelease, windowsInstallNotice };

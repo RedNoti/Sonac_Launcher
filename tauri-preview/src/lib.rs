@@ -48,6 +48,23 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             #[cfg(desktop)]
+            if let Some(output) = std::env::var_os("SONAC_UPGRADE_SMOKE_OUTPUT") {
+                let migrated = settings::load(app.handle())?;
+                std::fs::write(
+                    output,
+                    serde_json::to_vec(&json!({
+                        "version": app.package_info().version.to_string(),
+                        "identifier": app.config().identifier,
+                        "profiles": migrated["profiles"].as_array().map_or(0, Vec::len),
+                        "workspaces": migrated["workspaces"].as_object().map_or(0, |rows| rows.len()),
+                        "lightMode": migrated["lightMode"],
+                        "executable": std::env::current_exe()?.to_string_lossy()
+                    }))?,
+                )?;
+                app.handle().exit(0);
+                return Ok(());
+            }
+            #[cfg(desktop)]
             if std::env::args().any(|arg| arg == "--import-nas-accounts") {
                 use tauri::Manager;
                 if let Some(window) = app.get_webview_window("main") {
