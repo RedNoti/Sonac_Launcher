@@ -23,5 +23,5 @@ function run(command, args, cwd = root) {
 }
 run(process.execPath, ['scripts/tauri-preview.mjs']);
 run(process.execPath, ['scripts/stage-rust-upgrade.mjs', artifact]);
-run(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'build', '--target', target,
+run(process.execPath, [path.join(root, 'node_modules/@tauri-apps/cli/tauri.js'), 'build', '--target', target,
   '--bundles', bundle, '--config', 'tauri.upgrade.build.json'], path.join(root, 'tauri-preview'));
