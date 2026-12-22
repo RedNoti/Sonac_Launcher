@@ -1,6 +1,7 @@
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { runInNewContext } from 'node:vm';
 
 const url = value => fileURLToPath(new URL(value, import.meta.url));
 const stage = '../.tauri-preview-ui/';
@@ -46,8 +47,25 @@ await writeFile(url(stage + 'index.html'), page);
 // Authentication passwords/refresh tokens are never part of this file.
 let firebase = {};
 if (process.env.FIREBASE_CONFIG || process.env.SONAC_FIREBASE_CONFIG) {
-  const raw = JSON.parse(process.env.FIREBASE_CONFIG || process.env.SONAC_FIREBASE_CONFIG);
-  firebase = raw.firebaseConfig || raw;
+  const input = process.env.FIREBASE_CONFIG || process.env.SONAC_FIREBASE_CONFIG;
+  let raw;
+  try {
+    try {
+      raw = JSON.parse(input);
+    } catch {
+      // Existing release automation stores the trusted Firebase configuration
+      // as CommonJS source. Keep the same secret format for native releases.
+      const module = { exports: {} };
+      runInNewContext(input, { module, exports: module.exports }, { timeout: 1000 });
+      raw = module.exports;
+    }
+    firebase = raw.firebaseConfig || raw;
+    if (typeof firebase.apiKey !== 'string' || typeof firebase.projectId !== 'string') {
+      throw new Error();
+    }
+  } catch {
+    throw new Error('Firebase 웹 앱 설정을 읽을 수 없습니다.');
+  }
 } else {
   try { firebase = createRequire(import.meta.url)('../firebase-config.cjs').firebaseConfig || {}; }
   catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw new Error('Firebase 웹 앱 설정을 읽을 수 없습니다.'); }
