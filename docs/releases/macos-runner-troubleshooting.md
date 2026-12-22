@@ -28,3 +28,13 @@ Windows 검사는 2026-12-15 08:08:19 KST에 끝났고 Mac의 Set up job은 08:0
 ## 해결 범위
 
 재실행은 호스팅 오류의 우회책입니다. timeout-minutes를 늘려도 배정되지 않는 VM 자체를 고칠 수 없습니다. 다른 ARM macOS 이미지의 사용은 의존성 및 설치 패키지를 다시 검증해야 합니다. 지속적으로 전용 자원을 확보하려면 자체 Apple Silicon 러너나 별도 러너 서비스도 검토할 수 있지만, 장비·계정·비용과 관리 권한이 필요하므로 임의로 도입하지 않습니다.
+
+## 2026-12-22 · a0.6.0 Rust 시험판
+
+[태그 실행 51008701264](https://github.com/RedNoti/Sonac_Launcher/actions/runs/51008701264)의 Windows MSI와 Linux DEB는 빌드·패키지 내부 버전·아키텍처·기존 키 서명 검증에 성공했습니다. Mac은 runner_name이 없고 실행 단계가 없는 배정 대기였습니다. 다른 플랫폼 종료 후 취소 완료를 확인하고 Mac 작업만 재요청했지만, 재실행도 실행 단계 없이 종료됐습니다.
+
+이번에는 GitHub 주석이 hosted runner 확보 실패 및 macOS arm64 러너 용량 부족을 명시했습니다. 앱 컴파일 또는 Xcode 작업에서 발생한 오류가 아닙니다.
+
+기본 브랜치 직접 푸시는 자동 승인 검토에서 차단됐으므로 기본 브랜치를 변경하지 않았습니다. 시험판 브랜치의 워크플로가 `source_ref=a0.6.0-rust-preview`를 받아 원래 태그의 소스만 체크아웃하도록 수정하고, `release.yml --ref codex/rust-preview-a0.6.0 -f source_ref=a0.6.0-rust-preview`로 [새 실행 51043027531](https://github.com/RedNoti/Sonac_Launcher/actions/runs/51043027531)을 시작했습니다. 새 실행은 Apple Silicon 러너를 배정받아 실제 컴파일 단계로 진행했습니다. 브랜치 전환 자체가 호스트 용량 문제를 해결했다고 단정하지 않습니다.
+
+시험판은 `a0.6.0-rust-preview` 태그와 `preview-*.json`을 사용합니다. 기존 자동 업데이트 파서는 해당 태그를 버전으로 인식하지 않으며, 시험판을 기존 Electron 사용자에게 자동 적용하지 않습니다. 원래 태그는 이동하지 않았습니다.
