@@ -56,7 +56,7 @@
         {{#if allow_downgrades}}
             <MajorUpgrade Schedule="afterInstallInitialize" AllowDowngrades="yes" />
         {{else}}
-            <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="!(loc.DowngradeErrorMessage)" AllowSameVersionUpgrades="yes" />
+            <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="!(loc.DowngradeErrorMessage)" />
         {{/if}}
 
         <InstallExecuteSequence>
@@ -150,7 +150,7 @@
                 <Component Id="ApplicationShortcutDesktop" Guid="*">
                     <Condition>NOT WIX_UPGRADE_DETECTED OR DESKTOPSHORTCUTEXISTS</Condition>
                     <Shortcut Id="ApplicationDesktopShortcut" Name="{{product_name}}" Description="Runs {{product_name}}" Target="[!Path]" WorkingDirectory="INSTALLDIR" />
-                    <RegistryValue Root="HKMU" Key="Software\\{{manufacturer}}\\{{product_name}}" Name="Desktop Shortcut" Type="integer" Value="1" KeyPath="yes" />
+                    <RegistryValue Root="HKCU" Key="Software\\{{manufacturer}}\\{{product_name}}" Name="Desktop Shortcut" Type="integer" Value="1" KeyPath="yes" />
                 </Component>
             </Directory>
             <Directory Id="LocalAppDataFolder">
@@ -170,7 +170,7 @@
                 <RegistryKey Root="HKCU" Key="Software\Sonac\Launcher">
                     <RegistryValue Name="InstallLocation" Type="string" Value="[INSTALLDIR]" />
                 </RegistryKey>
-                <RegistryKey Root="HKMU" Key="Software\\{{manufacturer}}\\{{product_name}}">
+                <RegistryKey Root="HKCU" Key="Software\\{{manufacturer}}\\{{product_name}}">
                     <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
                 </RegistryKey>
                 <!-- Change the Root to HKCU for perUser installations -->
@@ -188,7 +188,8 @@
                 {{/each~}}
             </Component>
             <Component Id="Path" Guid="{{path_component_guid}}" Win64="$(var.Win64)">
-                <File Id="Path" Source="{{main_binary_path}}" KeyPath="yes" Checksum="yes"/>
+                <File Id="Path" Source="{{main_binary_path}}" Checksum="yes"/>
+                <RegistryValue Root="HKCU" Key="Software\Sonac\Launcher\Components" Name="RustExecutable" Type="integer" Value="1" KeyPath="yes"/>
                 {{#each file_associations as |association| ~}}
                 {{#each association.ext as |ext| ~}}
                 <ProgId Id="{{../../product_name}}.{{ext}}" Advertise="yes" Description="{{association.description}}">
@@ -215,7 +216,20 @@
                 <File Id="UpdateTaskUninstaller" Source="uninstall-task.ps1" KeyPath="yes" Checksum="yes"/>
             </Component>
             {{/if}}
-            {{resources}}
+            <Directory Id="SonacReleaseResources" Name="resources">
+                <Component Id="SonacReleaseMarker" Guid="*" Win64="$(var.Win64)">
+                    <File Id="SonacReleaseMarkerFile" Source="__SONAC_RELEASE_MARKER__"/>
+                    <RegistryValue Root="HKCU" Key="Software\Sonac\Launcher\Components" Name="RustReleaseMarker" Type="integer" Value="1" KeyPath="yes"/>
+                    <RemoveFolder Id="RemoveSonacReleaseResources" On="uninstall"/>
+                </Component>
+            </Directory>
+            <Directory Id="SonacReleaseLicenses" Name="licenses">
+                <Component Id="SonacInstallerLicense" Guid="*" Win64="$(var.Win64)">
+                    <File Id="SonacInstallerLicenseFile" Name="Tauri-installer-MIT.txt" Source="__SONAC_INSTALLER_LICENSE__"/>
+                    <RegistryValue Root="HKCU" Key="Software\Sonac\Launcher\Components" Name="RustInstallerLicense" Type="integer" Value="1" KeyPath="yes"/>
+                    <RemoveFolder Id="RemoveSonacReleaseLicenses" On="uninstall"/>
+                </Component>
+            </Directory>
             <Component Id="CMP_UninstallShortcut" Guid="*">
 
                 <Shortcut Id="UninstallShortcut"
@@ -224,10 +238,11 @@
 						  Target="[System64Folder]msiexec.exe"
 						  Arguments="/x [ProductCode]" />
 
-				<RemoveFolder Id="INSTALLDIR"
+				<RemoveFolder Id="RemoveSonacProgramsFolder" Directory="SonacProgramsFolder" On="uninstall" />
+                <RemoveFolder Id="INSTALLDIR"
 							  On="uninstall" />
 
-				<RegistryValue Root="HKMU"
+				<RegistryValue Root="HKCU"
 							   Key="Software\\{{manufacturer}}\\{{product_name}}"
 							   Name="Uninstaller Shortcut"
 							   Type="integer"
@@ -247,7 +262,7 @@
                     <ShortcutProperty Key="System.AppUserModel.ID" Value="{{bundle_id}}"/>
                 </Shortcut>
                 <RemoveFolder Id="ApplicationProgramsFolder" On="uninstall"/>
-                <RegistryValue Root="HKMU" Key="Software\\{{manufacturer}}\\{{product_name}}" Name="Start Menu Shortcut" Type="integer" Value="1" KeyPath="yes"/>
+                <RegistryValue Root="HKCU" Key="Software\\{{manufacturer}}\\{{product_name}}" Name="Start Menu Shortcut" Type="integer" Value="1" KeyPath="yes"/>
            </Component>
         </DirectoryRef>
 
@@ -272,6 +287,8 @@
                 Absent="disallow">
 
             <ComponentRef Id="RegistryEntries"/>
+            <ComponentRef Id="SonacReleaseMarker"/>
+            <ComponentRef Id="SonacInstallerLicense"/>
 
             {{#each resource_file_ids as |resource_file_id| ~}}
                 <ComponentRef Id="{{ resource_file_id }}"/>

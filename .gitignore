@@ -14,3 +14,4 @@ tauri-preview/gen/
 /exaone-config.json
 tauri-preview/tauri.upgrade.build.json
 tauri-preview/resources/sonac-release.txt
+tauri-preview/windows/legacy-upgrade.build.wxs
