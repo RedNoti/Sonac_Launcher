@@ -64,7 +64,13 @@ try{
     if(await exists(path.join(destination,'resources','app.asar')))throw Error('Old Electron runtime was not removed by the MSI upgrade.');
     await waitFor(()=>exists(smoke));
     const app=JSON.parse(await fs.readFile(smoke));
-    if(app.version!==version||app.identifier!=='kr.sonac.launcher'||path.resolve(app.executable).toLowerCase()!==path.resolve(installed).toLowerCase()||app.profiles!==1||app.workspaces!==1||app.lightMode!==true)throw Error('Rust relaunch or settings migration verification failed.');
+    // The Windows runner's temp path can be an 8.3 alias, whereas Rust
+    // reports the expanded executable path. Compare their real paths.
+    const [actualPath, expectedPath] = await Promise.all([fs.realpath(app.executable), fs.realpath(installed)]);
+    if (actualPath.toLowerCase() !== expectedPath.toLowerCase()) {
+      throw Error('Launcher restarted outside the original install directory: ' + actualPath);
+    }
+    verifyRestart(app);
     console.log('Verified Electron a0.5.9.6 -> '+tag+': custom install folder, helper-ready handshake, same MSI family, release marker, removal of Electron and automatic Rust relaunch.');
   }else if(process.platform==='darwin'){
     const mount=path.join(root,'old-mount');await fs.mkdir(mount);
@@ -95,9 +101,17 @@ try{
       process.kill(Number(launched[1]));
       await run(executable,[]);
     }
-    const app=JSON.parse(await fs.readFile(smoke));if(app.version!==version||app.identifier!=='kr.sonac.launcher'||app.profiles!==1||app.workspaces!==1||app.lightMode!==true)throw Error('Mac Rust relaunch or settings migration verification failed.');
+    const app=JSON.parse(await fs.readFile(smoke));
+    verifyRestart(app);
     console.log('Verified Electron a0.5.9.6 -> '+tag+': existing app path, bundle identity, code signature, bundle replacement and automatic Rust relaunch.');
   }else throw Error('Upgrade smoke is supported on Windows and Mac.');
   if(await fs.readFile(legacyFile,'utf8')!==original)throw Error('Legacy settings were modified during the upgrade.');
   console.log('Verified original settings preserved and NAS profiles/workspaces/theme migrated by the restarted Rust app.');
 }finally{parent?.kill();console.log('Upgrade smoke diagnostics: '+root);}
+
+function verifyRestart(app) {
+  const expected = { version, identifier: 'kr.sonac.launcher', profiles: 1, workspaces: 1, lightMode: true };
+  for (const [field, value] of Object.entries(expected)) {
+    if (app[field] !== value) throw Error(`Restarted app ${field} expected ${value}, got ${app[field]}.`);
+  }
+}
