@@ -154,7 +154,7 @@ jobs:
     uses: ./.github/workflows/rust-upgrade-release.yml
     with:
       source_ref: ${{ inputs.source_ref || github.ref }}
-      mac_image: ${{ inputs.mac_image == 'macos-26' && 'macos-26' || 'macos-15' }}
+      mac_image: ${{ inputs.mac_image == 'macos-15' && 'macos-15' || 'macos-26' }}
       package_checks_only: ${{ inputs.package_checks_only == true && inputs.source_ref == 'a0.6.0' }}
     secrets: inherit
   publish-verified-retry:
