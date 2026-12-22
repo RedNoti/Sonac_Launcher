@@ -8,6 +8,11 @@ on:
         description: Existing release tag to build (leave empty for the selected ref)
         type: string
         required: false
+      mac_image:
+        description: Apple Silicon runner image for Rust release retries
+        type: choice
+        options: [macos-15, macos-26]
+        default: macos-15
 permissions:
   contents: write
 concurrency:
@@ -136,4 +141,5 @@ jobs:
     uses: ./.github/workflows/rust-upgrade-release.yml
     with:
       source_ref: ${{ inputs.source_ref || github.ref }}
+      mac_image: ${{ inputs.mac_image == 'macos-26' && 'macos-26' || 'macos-15' }}
     secrets: inherit
