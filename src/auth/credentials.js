@@ -46,4 +46,4 @@ async function unseal(safeStorage, record, binding, options) {
   return saved.value;
 }
 
-module.exports = { profileBinding, wrapped, seal, unseal };
+module.exports = { profileBinding, wrapped, seal, unseal, protectedOperation };

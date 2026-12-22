@@ -72,7 +72,7 @@ jobs:
           export npm_config_disturl=https://electronjs.org/headers
           export npm_config_arch=x64
           npm rebuild node-pty --build-from-source
-      - run: npm run build:linux
+      - run: node scripts/package.mjs linux x64
       - run: node scripts/verify-release.mjs linux-x64
       - name: Verify Linux Electron terminal
         run: |
@@ -119,7 +119,8 @@ jobs:
       - name: Build Apple Silicon DMG and Windows x64 MSI
         run: |
           open -a Finder
-          npm run build
+          node scripts/package.mjs mac arm64
+          node scripts/package.mjs win
       - name: Verify signatures, hashes and installer versions
         run: node scripts/verify-release.mjs
       - uses: actions/download-artifact@v4

@@ -1,5 +1,6 @@
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const url = value => fileURLToPath(new URL(value, import.meta.url));
 const stage = '../.tauri-preview-ui/';
@@ -9,7 +10,24 @@ const bridge = benchmark ? './tauri-benchmark/bridge.js' :
 await mkdir(url(stage), { recursive: true });
 await cp(url('../src/ui/'), url(stage), { recursive: true });
 await cp(url(bridge), url(stage + 'bridge.js'));
+// Electron served these dependencies through its protocol handler. Tauri embeds
+// the same browser assets; no Node runtime is needed to load them.
+await mkdir(url(stage + 'vendor'), { recursive: true });
+for (const [source, target] of [
+  ['fflate/esm/browser.js', 'fflate.mjs'],
+  ['@xterm/xterm/lib/xterm.mjs', 'xterm.mjs'],
+  ['@xterm/addon-fit/lib/addon-fit.mjs', 'fit.mjs'],
+  ['@xterm/xterm/css/xterm.css', 'xterm.css']
+]) await cp(url('../node_modules/' + source), url(stage + 'vendor/' + target));
+for (const directory of ['build', 'cmaps', 'standard_fonts', 'wasm', 'iccs']) {
+  await cp(url('../node_modules/pdfjs-dist/' + directory), url(stage + 'vendor/pdfjs/' + directory), { recursive: true });
+}
 if (!benchmark && !process.argv.includes('--mock')) {
+  await cp(url('../tauri-preview/terminal-bridge.js'), url(stage + 'terminal/terminal-bridge.js'));
+  const terminal = (await readFile(url(stage + 'terminal/terminal.html'), 'utf8'))
+    .replace(/  <meta http-equiv="Content-Security-Policy"[^\n]+\n/u, '')
+    .replace('  <script type="module" src="terminal-ui.mjs">', '  <script defer src="terminal-bridge.js"></script>\n  <script type="module" src="terminal-ui.mjs">');
+  await writeFile(url(stage + 'terminal/terminal.html'), terminal);
   await cp(url('../tauri-preview/prompt-host.css'), url(stage + 'prompt-host.css'));
   await cp(url('../tauri-preview/prompt-bridge.js'), url(stage + 'dialogs/prompt-bridge.js'));
   const prompt = (await readFile(url(stage + 'dialogs/prompt.html'), 'utf8'))
@@ -23,3 +41,20 @@ const page = (await readFile(url('../src/ui/index.html'), 'utf8'))
   .replace('</head>', benchmark ? '  <script defer src="benchmark.js"></script>\n</head>' :
     process.argv.includes('--mock') ? '</head>' : '  <link rel="stylesheet" href="prompt-host.css">\n</head>');
 await writeFile(url(stage + 'index.html'), page);
+
+// Firebase's public web-client configuration is embedded during Rust compilation.
+// Authentication passwords/refresh tokens are never part of this file.
+let firebase = {};
+if (process.env.FIREBASE_CONFIG || process.env.SONAC_FIREBASE_CONFIG) {
+  const raw = JSON.parse(process.env.FIREBASE_CONFIG || process.env.SONAC_FIREBASE_CONFIG);
+  firebase = raw.firebaseConfig || raw;
+} else {
+  try { firebase = createRequire(import.meta.url)('../firebase-config.cjs').firebaseConfig || {}; }
+  catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw new Error('Firebase 웹 앱 설정을 읽을 수 없습니다.'); }
+}
+const publicConfig = {};
+for (const key of ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId']) {
+  if (typeof firebase[key] === 'string') publicConfig[key] = firebase[key];
+}
+await mkdir(url('../tauri-preview/resources'), { recursive: true });
+await writeFile(url('../tauri-preview/resources/firebase-public.json'), JSON.stringify(publicConfig));

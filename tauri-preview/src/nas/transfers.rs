@@ -19,6 +19,7 @@ const MAX_FILE: u64 = 64 * 1024 * 1024 * 1024;
 #[derive(Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Counts {
+    pending: bool,
     downloaded: usize,
     skipped: usize,
     errors: usize,
@@ -29,12 +30,17 @@ pub struct Counts {
 
 #[derive(Default, serde::Serialize)]
 pub struct UploadCounts {
+    #[serde(skip_serializing_if="Option::is_none")]
+    retry_id: Option<String>,
     uploaded: usize,
     folders: usize,
     skipped: usize,
     errors: Vec<String>,
 }
 
+pub(super) struct UploadRetry {
+    profile: String, folder: String, at: Instant, paths: Vec<(PathBuf,String)>,
+}
 struct UploadReader {
     file: fs::File,
     channel: Channel<Value>,
@@ -177,7 +183,12 @@ fn progress(
 }
 
 impl NasSession {
-    async fn file_response(&self, path: &str) -> Result<Response> {
+    pub(super) async fn file_response(&self,path:&str)->Result<Response>{
+        let active=self.recovery.lock().await.clone();let current=active.as_deref().unwrap_or(self);
+        match current.file_response_once(path).await{Err(error)if expired_session(&error)&&self.renewable.load(Ordering::Acquire)=>self.renew(active).await?.file_response_once(path).await,result=>result}
+    }
+    async fn file_response_once(&self, path: &str) -> Result<Response> {
+        if let Some(dav)=&self.dav{return dav.send("GET",path,false,&[],None).await;}
         let api = self
             .download
             .as_ref()
@@ -218,7 +229,14 @@ impl NasSession {
         Ok(response)
     }
 
-    pub(super) async fn upload_file(
+    pub(super) async fn upload_file(&self,folder:&str,path:&Path,name:&str,overwrite:bool,channel:&Channel<Value>,index:usize)->Result<()>{
+        if !self.remote_writes.load(Ordering::Relaxed){return Err("NAS 쓰기가 꺼져 있습니다.".into());}
+        let active=self.recovery.lock().await.clone();let current=active.as_deref().unwrap_or(self);
+        // Retry only an explicit DSM authentication rejection, never an uncertain
+        // network failure after an upload may already have been committed.
+        match current.upload_file_once(folder,path,name,overwrite,channel,index).await{Err(error)if expired_session(&error)&&self.renewable.load(Ordering::Acquire)=>self.renew(active).await?.upload_file_once(folder,path,name,overwrite,channel,index).await,result=>result}
+    }
+    async fn upload_file_once(
         &self,
         folder: &str,
         path: &Path,
@@ -229,6 +247,10 @@ impl NasSession {
     ) -> Result<()> {
         if !self.remote_writes.load(Ordering::Relaxed) {
             return Err("NAS 쓰기가 꺼져 있습니다.".into());
+        }
+        if let Some(dav)=&self.dav {
+            let info=fs::symlink_metadata(path).await.map_err(path_error)?;if !info.is_file()||info.file_type().is_symlink()||info.len()>MAX_FILE{return Err("업로드할 일반 파일을 선택하세요.".into());}
+            let name=local_name(name)?;let file=fs::File::open(path).await.map_err(path_error)?;let reader=UploadReader{file,channel:channel.clone(),name:name.to_owned(),index,total:info.len(),bytes:0,last:Instant::now()};let mut headers=vec![("Content-Type","application/octet-stream".into()),("Content-Length",info.len().to_string())];if !overwrite{headers.push(("If-None-Match","*".into()));}dav.send("PUT",&child(folder,name)?,false,&headers,Some(Body::wrap_stream(ReaderStream::new(reader)))).await?;progress(channel,"upload",name,info.len(),Some(info.len()),index,true);return Ok(());
         }
         let api = self
             .upload
@@ -463,13 +485,32 @@ pub(super) async fn download_file(
     }
     output.sync_all().await.map_err(path_error)?;
     drop(output);
+    publish_file(temp, original, row, target, replace, choice, digest.finalize().to_vec(), bytes, known, report).await
+}
+
+async fn publish_file(
+    temp: tempfile::NamedTempFile, original: Option<LocalSnapshot>, row: &Value,
+    target: &Path, replace: bool, choice: Option<&SyncChoice<'_>>, hash: Vec<u8>,
+    bytes: u64, known: Option<u64>, mut report: impl FnMut(u64, Option<u64>, bool),
+) -> Result<bool> {
+    let parent=target.parent().ok_or("저장 폴더를 확인하세요.")?;
+    if let Some(expected) = row["sha256"].as_str() {
+        if expected
+            != hash
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        {
+            return Err("다운로드한 파일이 서명 목록의 해시와 다릅니다.".into());
+        }
+    }
     if canonical_directory(parent).await? != parent {
         return Err("저장 폴더가 변경됐습니다.".into());
     }
     let mut replace = replace;
     if let Some(original) = &original {
         original.unchanged(target).await?;
-        if original.hash == digest.finalize().to_vec() {
+        if original.hash == hash {
             return Ok(false);
         }
         if let Some(choice) = choice {
@@ -560,7 +601,10 @@ pub async fn nas_choose_local(app: AppHandle, state: State<'_, NasState>) -> Res
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all="camelCase")]
 pub struct SyncInput {
+    automatic: Option<bool>,
+    launch_at_login: Option<bool>,
     remote: String,
     local: String,
     interval: Value,
@@ -578,10 +622,7 @@ pub async fn nas_settings(
         .map_err(|_| "파일 작업이 끝난 뒤 설정을 저장하세요.")?;
     let session = connection(&state).await?;
     let old = app_settings(&app, &state).await?;
-    let id = settings::profile_id(
-        &session.origin.origin().ascii_serialization(),
-        &session.user,
-    );
+    let id = session.id();
     let mut data = old.clone();
     if data["workspaces"][&id].is_null() {
         data["workspaces"][&id] = settings::workspace_defaults();
@@ -593,7 +634,7 @@ pub async fn nas_settings(
     {
         return Err("이 PC의 동기화 폴더를 먼저 선택하세요.".into());
     }
-    if input.remote == "/"
+    if (input.remote == "/" && session.provider=="synology")
         || !valid_folder(&input.remote)
         || canonical_directory(&local).await? != local
     {
@@ -604,7 +645,7 @@ pub async fn nas_settings(
             .as_str()
             .is_some_and(|key| !key.is_empty())
     {
-        return Err("서명 검증이 설정된 폴더는 기존 앱에서 변경하세요.".into());
+        return Err("서명 검증이 설정된 항목은 동기화를 해제한 뒤 새 폴더로 다시 등록하세요.".into());
     }
     session.files(&input.remote).await?;
     let interval = input
@@ -619,9 +660,93 @@ pub async fn nas_settings(
     existing["remote"] = json!(input.remote);
     existing["local"] = json!(input.local);
     existing["interval"] = json!(interval);
+    if let Some(value)=input.automatic {existing["automatic"]=json!(value);}
+    if let Some(value)=input.launch_at_login {super::desktop::preference(&app,&state,"launchAtLogin",value).await?;data["launchAtLogin"]=json!(value);}
     settings::write(&app, &data)?;
     *state.settings.lock().await = Some(data.clone());
-    Ok(snapshot(Some(&session), &data))
+    drop(_guard);
+    nas_state(app, state).await
+}
+
+async fn scan_missing(session: &NasSession, remote: &str, root: &Path) -> Result<Counts> {
+    let mut counts = Counts::default();
+    let mut folders = vec![(remote.to_owned(), root.to_owned(), 0)];
+    let mut visited = 0;
+    while let Some((remote, directory, depth)) = folders.pop() {
+        if canonical_directory(&directory).await? != directory {
+            return Err("동기화 폴더가 변경됐습니다.".into());
+        }
+        for row in session.files(&remote).await? {
+            visited += 1;
+            if visited > MAX_TREE || depth >= 40 {
+                return Err("동기화 폴더의 크기 또는 깊이 한도를 초과했습니다.".into());
+            }
+            let name = local_name(row["name"].as_str().ok_or("파일 이름을 확인하세요.")?)?;
+            if name.eq_ignore_ascii_case(".sonac-files.json")
+                || (depth == 0 && name == "sonac-launcher.config.json") {
+                continue;
+            }
+            let destination = directory.join(name);
+            let info = match fs::symlink_metadata(&destination).await {
+                Ok(info) => info,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    counts.pending = true;
+                    return Ok(counts);
+                }
+                Err(error) => return Err(path_error(error)),
+            };
+            if info.is_dir() && row["directory"] == true {
+                let child = row["path"].as_str().ok_or("NAS 폴더를 확인하세요.")?;
+                folders.push((child.to_owned(), destination, depth + 1));
+                continue;
+            }
+            if !info.is_file() || row["directory"] == true {
+                return Err("저장 위치에 같은 이름의 폴더, 파일 또는 링크가 있습니다.".into());
+            }
+            let modified = info.modified().ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|time| time.as_millis() as u64);
+            counts.pending |= row["modified"].as_u64().zip(modified)
+                .is_some_and(|(remote, local)| remote > local.saturating_add(1000));
+            counts.skipped += 1;
+            counts.file_count += 1;
+            if counts.files.len() < 300 {
+                if let Ok(relative) = destination.strip_prefix(root) {
+                    counts.files.push(relative.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+    }
+    counts.files.sort();
+    Ok(counts)
+}
+
+async fn scan_signed(record: &Value, directory: &Path) -> Result<Counts> {
+    let mut counts = Counts::default();
+    for entry in record["files"].as_array().ok_or("서명 파일 목록을 확인하세요.")? {
+        let name = local_name(entry["name"].as_str().ok_or("서명 파일 이름을 확인하세요.")?)?;
+        if name == "sonac-launcher.config.json" { continue; }
+        let path = directory.join(name);
+        let info = match fs::symlink_metadata(&path).await {
+            Ok(info) => info,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                counts.pending = true;
+                return Ok(counts);
+            }
+            Err(error) => return Err(path_error(error)),
+        };
+        if !info.is_file() { return Err("같은 이름의 폴더 또는 링크가 있습니다.".into()); }
+        if entry["size"].as_u64() != Some(info.len())
+            || file_hash(&path).await?.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+                != entry["sha256"].as_str().unwrap_or_default()
+        {
+            counts.pending = true;
+            return Ok(counts);
+        }
+        counts.skipped += 1;
+        counts.file_count += 1;
+        if counts.files.len() < 300 { counts.files.push(name.to_owned()); }
+    }
+    Ok(counts)
 }
 
 async fn copy_tree(
@@ -711,6 +836,107 @@ async fn copy_tree(
     }
     counts.files.sort();
     Ok(counts)
+}
+
+async fn github_tree(app:&AppHandle,state:&NasState,job:&Value,directory:PathBuf,choice:&SyncChoice<'_>,mut report:impl FnMut(usize,&str,u64,Option<u64>,bool))->Result<Counts>{
+    let repository=job["repository"].as_str().ok_or("GitHub 저장소를 확인하세요.")?;let bytes=super::github::source_archive(app,state,repository,job["branch"].as_str().unwrap_or_default()).await?;
+    let temp=tempfile::tempdir().map_err(path_error)?;let unpack=temp.path().to_path_buf();let root=unpack.clone();tauri::async_runtime::spawn_blocking(move||super::server::extract(&bytes,&root)).await.map_err(|_|"GitHub 압축 파일을 풀 수 없습니다.")??;
+    let mut top=fs::read_dir(&unpack).await.map_err(path_error)?;let root=top.next_entry().await.map_err(path_error)?.filter(|row|row.path().is_dir()).ok_or("GitHub 압축 폴더를 확인하세요.")?.path();if top.next_entry().await.map_err(path_error)?.is_some(){return Err("GitHub 압축 파일의 루트 폴더를 확인하세요.".into());}
+    let mut pending=vec![(root.clone(),directory.clone())];let mut counts=Counts::default();let mut visited=0;
+    while let Some((source,destination))=pending.pop(){let mut rows=fs::read_dir(&source).await.map_err(path_error)?;while let Some(row)=rows.next_entry().await.map_err(path_error)?{
+        visited+=1;if visited>MAX_TREE{return Err("GitHub 동기화 항목이 너무 많습니다.".into());}let name=row.file_name();let name=local_name(name.to_str().ok_or("GitHub 파일 이름을 확인하세요.")?)?;let info=row.metadata().await.map_err(path_error)?;
+        if info.is_dir(){if destination.components().count()-directory.components().count()>=40{return Err("GitHub 폴더의 깊이가 너무 큽니다.".into());}let child=nested_directory(&destination,name).await?;pending.push((row.path(),child));continue;}if !info.is_file(){return Err("GitHub의 링크는 동기화할 수 없습니다.".into());}
+        let relative=row.path().strip_prefix(&root).map_err(|_|"GitHub 경로를 확인하세요.")?.components().map(|part|part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        let target=destination.join(name);let result:Result<bool>=async{
+            let original=LocalSnapshot::read(&target).await?;let temp=tempfile::NamedTempFile::new_in(&destination).map_err(path_error)?;let mut output=fs::File::from_std(temp.reopen().map_err(path_error)?);let mut input=fs::File::open(row.path()).await.map_err(path_error)?;let mut digest=Sha256::new();let mut buffer=vec![0u8;128*1024];let mut bytes=0;let mut last=Instant::now();
+            loop{let count=input.read(&mut buffer).await.map_err(path_error)?;if count==0{break;}bytes+=count as u64;if bytes>MAX_FILE{return Err("GitHub 파일 크기를 확인하세요.".into());}digest.update(&buffer[..count]);output.write_all(&buffer[..count]).await.map_err(path_error)?;if last.elapsed()>=Duration::from_millis(150){report(visited,&relative,bytes,Some(info.len()),false);last=Instant::now();}}
+            output.sync_all().await.map_err(path_error)?;drop(output);let metadata=json!({"path":relative,"modified":null,"name":name,"size":info.len()});publish_file(temp,original,&metadata,&target,false,Some(choice),digest.finalize().to_vec(),bytes,Some(info.len()),|received,total,done|report(visited,&relative,received,total,done)).await
+        }.await;
+        match result{Ok(downloaded)=>{if downloaded{counts.downloaded+=1;}else{counts.skipped+=1;}counts.file_count+=1;if counts.files.len()<300{counts.files.push(relative);}},Err(error)=>{counts.errors+=1;if counts.message.is_empty(){counts.message=format!("{relative} · {error}");}}}
+    }}counts.files.sort();Ok(counts)
+}
+
+async fn signed_tree(
+    session: &NasSession,
+    record: &Value,
+    remote: &str,
+    directory: PathBuf,
+    choice: &SyncChoice<'_>,
+    mut report: impl FnMut(usize, &str, u64, Option<u64>, bool),
+) -> Result<(Counts, Option<Value>)> {
+    let mut counts = Counts::default();
+    let mut layout = None;
+    for (index, entry) in record["files"]
+        .as_array()
+        .ok_or("서명 파일 목록을 확인하세요.")?
+        .iter()
+        .enumerate()
+    {
+        let name = entry["name"]
+            .as_str()
+            .ok_or("서명 파일 이름을 확인하세요.")?;
+        let mut row = entry.clone();
+        row["path"] = json!(format!("{remote}/{name}"));
+        if name == "sonac-launcher.config.json" {
+            if entry["size"].as_u64().unwrap_or(u64::MAX) > 65536 {
+                return Err("서명된 런처 구성이 너무 큽니다.".into());
+            }
+            let mut response = session.file_response(row["path"].as_str().unwrap()).await?;
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(network_error)? {
+                if bytes.len() + chunk.len() > 65536 {
+                    return Err("런처 구성이 너무 큽니다.".into());
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            if entry["size"] != bytes.len() as u64
+                || entry["sha256"] != format!("{:x}", Sha256::digest(&bytes))
+            {
+                return Err("런처 구성이 서명 목록과 다릅니다.".into());
+            }
+            layout = Some(super::layout::clean(
+                &serde_json::from_slice::<Value>(&bytes)
+                    .map_err(|_| "런처 구성을 읽을 수 없습니다.")?,
+            )?);
+            continue;
+        }
+        let parts: Vec<_> = name.split('/').collect();
+        let mut parent = directory.clone();
+        for part in &parts[..parts.len() - 1] {
+            parent = nested_directory(&parent, part).await?;
+        }
+        let filename = parts.last().ok_or("파일 이름을 확인하세요.")?;
+        match download_file(
+            session,
+            &row,
+            &parent.join(local_name(filename)?),
+            false,
+            Some(choice),
+            |received, total, done| report(index, name, received, total, done),
+        )
+        .await
+        {
+            Ok(downloaded) => {
+                if downloaded {
+                    counts.downloaded += 1;
+                } else {
+                    counts.skipped += 1;
+                }
+                counts.file_count += 1;
+                if counts.files.len() < 300 {
+                    counts.files.push(name.to_owned());
+                }
+            }
+            Err(error) => {
+                counts.errors += 1;
+                if counts.message.is_empty() {
+                    counts.message = format!("{name} · {error}");
+                }
+            }
+        }
+    }
+    counts.files.sort();
+    Ok((counts, layout))
 }
 
 #[tauri::command]
@@ -803,6 +1029,8 @@ pub async fn nas_upload(
     state: State<'_, NasState>,
     folder: String,
     pick_folder: bool,
+    dropped_id: Option<String>,
+    retry_id: Option<String>,
     updates: Channel<Value>,
 ) -> Result<Option<UploadCounts>> {
     let _guard = state
@@ -810,10 +1038,12 @@ pub async fn nas_upload(
         .try_lock()
         .map_err(|_| "진행 중인 파일 작업을 끝내세요.")?;
     let session = connection(&state).await?;
-    if folder == "/" || !valid_folder(&folder) || !session.remote_writes.load(Ordering::Relaxed) {
+    if (folder == "/" && session.provider=="synology") || !valid_folder(&folder) || !session.remote_writes.load(Ordering::Relaxed) {
         return Err("NAS 쓰기를 켜고 업로드할 공유 폴더를 선택하세요.".into());
     }
-    let paths = if pick_folder {
+    let profile=session.id();
+    let retry=if let Some(id)=retry_id {Some(state.upload_retries.lock().await.remove(&id).filter(|retry|retry.profile==profile&&retry.folder==folder&&retry.at.elapsed()<Duration::from_secs(1800)).ok_or("실패한 업로드 목록이 만료됐습니다. 파일을 다시 선택하세요.")?)}else{None};
+    let paths = if retry.is_some(){Vec::new()}else if let Some(id)=dropped_id{super::drops::take(&state,&id)?}else if pick_folder {
         let Some(folder) = pick_directory(app.clone(), "업로드할 폴더 선택").await? else {
             return Ok(None);
         };
@@ -840,18 +1070,15 @@ pub async fn nas_upload(
             })
             .collect::<Result<Vec<_>>>()?
     };
-    let count = paths.len();
+    let count = retry.as_ref().map_or(paths.len(),|retry|retry.paths.len());
     if count > 1000 {
         return Err("한 번에 최대 1,000개까지 선택할 수 있습니다.".into());
     }
     if !super::files::confirm(&app, &state, &updates, json!({
         "title": "NAS 파일 업로드", "message": format!("{count}개 항목을 NAS에 업로드할까요?"), "action": "업로드"
     })).await? { return Ok(None); }
-    let mut pending: Vec<_> = paths
-        .into_iter()
-        .rev()
-        .map(|path| (path, folder.clone()))
-        .collect();
+    let mut pending: Vec<_> = if let Some(retry)=retry{retry.paths.into_iter().rev().collect()}else{paths.into_iter().rev().map(|path|(path,folder.clone())).collect()};
+    let retry_folder=folder.clone();let mut failed=Vec::new();
     let mut counts = UploadCounts::default();
     let mut conflict_action: Option<String> = None;
     let mut index = 0;
@@ -891,20 +1118,7 @@ pub async fn nas_upload(
                         child(&folder, item["name"].as_str().unwrap_or_default())?
                     }
                     Some(_) => return Err("같은 이름의 파일이 있습니다.".into()),
-                    None => {
-                        let api = session
-                            .mkdir
-                            .as_ref()
-                            .ok_or("DSM 폴더 생성 API를 찾을 수 없습니다.")?;
-                        let parent = serde_json::to_string(&[&folder])
-                            .map_err(|_| "폴더 이름을 확인하세요.")?;
-                        let names = serde_json::to_string(&[name])
-                            .map_err(|_| "폴더 이름을 확인하세요.")?;
-                        session
-                            .request(api, "create", &[("folder_path", &parent), ("name", &names)])
-                            .await?;
-                        child(&folder, name)?
-                    }
+                    None => {session.create_folder(&folder,name).await?;child(&folder,name)?}
                 };
                 let mut entries = fs::read_dir(&path).await.map_err(path_error)?;
                 while let Some(item) = entries.next_entry().await.map_err(path_error)? {
@@ -953,8 +1167,10 @@ pub async fn nas_upload(
         .await;
         if let Err(error) = result {
             counts.errors.push(format!("{name} · {error}"));
+            if failed.len()<1000{failed.push((path.clone(),folder.clone()));}
         }
     }
+    if !failed.is_empty(){let id=uuid::Uuid::new_v4().to_string();let mut retries=state.upload_retries.lock().await;retries.retain(|_,retry|retry.at.elapsed()<Duration::from_secs(1800));if retries.len()>=5{retries.clear();}retries.insert(id.clone(),UploadRetry{profile,folder:retry_folder,at:Instant::now(),paths:failed});counts.retry_id=Some(id);}
     Ok(Some(counts))
 }
 
@@ -964,6 +1180,7 @@ pub async fn nas_sync(
     state: State<'_, NasState>,
     request_id: String,
     area_id: Option<String>,
+    background: Option<bool>,
     updates: Channel<Value>,
 ) -> Result<Vec<Value>> {
     let _guard = state
@@ -972,21 +1189,17 @@ pub async fn nas_sync(
         .map_err(|_| "진행 중인 파일 작업을 끝내세요.")?;
     let session = connection(&state).await?;
     let mut data = app_settings(&app, &state).await?;
-    let id = settings::profile_id(
-        &session.origin.origin().ascii_serialization(),
-        &session.user,
-    );
+    let id = session.id();
+    let background=background.unwrap_or(false);
     let choice = SyncChoice {
         state: &state,
         updates: &updates,
         policy: Mutex::new(
-            data["syncConflictPolicy"]
-                .as_str()
-                .unwrap_or("ask")
-                .to_owned(),
+            if background && data["syncConflictPolicy"].as_str().unwrap_or("ask")=="ask" {"keep".to_owned()} else {data["syncConflictPolicy"].as_str().unwrap_or("ask").to_owned()},
         ),
     };
     let workspace = &mut data["workspaces"][&id];
+    let original_layout = workspace["layout"].clone();
     let mut jobs = Vec::new();
     if area_id.is_none()
         && workspace["local"]
@@ -1009,24 +1222,57 @@ pub async fn nas_sync(
             }
         }
     }
+    if background {
+        let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+        let interval=workspace["interval"].as_u64().unwrap_or(5).clamp(1,1440)*60000;
+        jobs.retain(|(area, _, job)| (area.is_none() || job["automatic"] == true)
+            && job["last"]["checkedAt"].as_u64().is_none_or(|at| now.saturating_sub(at) >= interval));
+    }
     if jobs.is_empty() {
         return Err("먼저 동기화 폴더를 선택하세요.".into());
     }
+    state.sync_running.store(true,Ordering::Release);
+    struct Running<'a>(&'a AtomicBool);impl Drop for Running<'_>{fn drop(&mut self){self.0.store(false,Ordering::Release);}}
+    let running=Running(&state.sync_running);
+    super::server::publish(&app).await;
     let total = jobs.len();
     let mut results = Vec::with_capacity(total);
     for (position, (area, name, job)) in jobs.into_iter().enumerate() {
         let mut last_report = Instant::now();
         let _ = updates.send(json!({ "id": request_id, "row": { "name": name, "index": position + 1, "total": total } }));
+        let mut revision = None;
+        let mut signed_layout = None;
         let result = async {
-            if job["source"] == "github" { return Err("GitHub 동기화는 기존 앱에서 사용하세요.".into()); }
-            if job["integrityKey"].as_str().is_some_and(|key| !key.is_empty()) {
-                return Err("서명 검증이 설정된 폴더는 기존 앱에서 동기화하세요.".into());
+            if job["source"] == "github" {
+                let local=Path::new(job["local"].as_str().ok_or("GitHub 파일을 저장할 폴더를 확인하세요.")?);
+                let directory=canonical_directory(local).await?;if directory!=local{return Err("동기화 폴더가 변경됐습니다.".into());}
+                return github_tree(&app,&state,&job,directory,&choice,|_,file,received,size,_|{let _=updates.send(json!({"id":request_id,"row":{"name":name,"index":position+1,"total":total,"file":file,"received":received,"size":size}}));}).await;
             }
             let remote = job["remote"].as_str().ok_or("NAS 폴더를 확인하세요.")?;
-            if remote == "/" || !valid_folder(remote) { return Err("NAS 공유 폴더를 확인하세요.".into()); }
+            if (remote == "/" && session.provider=="synology") || !valid_folder(remote) { return Err("NAS 공유 폴더를 확인하세요.".into()); }
             let local = Path::new(job["local"].as_str().ok_or("이 PC의 동기화 폴더를 확인하세요.")?);
             let directory = canonical_directory(local).await?;
             if directory != local { return Err("동기화 폴더가 변경됐습니다. 설정을 확인하세요.".into()); }
+            if let Some(key) = job["integrityKey"].as_str().filter(|key| !key.is_empty()) {
+                let record = super::integrity::read(&session, remote, key, &job["integrityRevision"]).await?;
+                if background && job["automatic"] != true {
+                    let mut scan = scan_signed(&record, &directory).await?;
+                    scan.pending |= job["integrityRevision"]["signature"] != record["signature"];
+                    return Ok(scan);
+                }
+                revision = Some(json!({"createdAt":record["createdAt"],"signature":record["signature"]}));
+                let (counts,layout) = signed_tree(&session,&record,remote,directory,&choice,|_,file,received,size,_| {
+                    let _ = updates.send(json!({"id":request_id,"row":{"name":name,"index":position+1,"total":total,"file":file,"received":received,"size":size}}));
+                }).await?;
+                signed_layout=layout; return Ok(counts);
+            }
+            if background && area.is_none() {
+                let mut scan = scan_missing(&session, remote, &directory).await?;
+                scan.pending |= *choice.policy.lock().await == "replace";
+                if job["automatic"] != true || !scan.pending {
+                    return Ok(scan);
+                }
+            }
             copy_tree(&session, session.files(remote).await?, directory, true, Some(&choice), |_, file, received, size, done| {
                 if done || last_report.elapsed() >= Duration::from_millis(250) {
                     last_report = Instant::now();
@@ -1041,16 +1287,53 @@ pub async fn nas_sync(
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis());
+        if let Some(revision) = revision {
+            match area {
+                Some(index) => workspace["areas"][index]["integrityRevision"] = revision,
+                None => workspace["integrityRevision"] = revision,
+            }
+        }
+        if area.is_none() {
+            if let Some(layout) = signed_layout {
+                workspace["layout"] = layout;
+            }
+        }
         let target = match area {
             Some(index) => &mut workspace["areas"][index]["last"],
             None => &mut workspace["last"],
         };
+        if row["pending"] == true {
+            row["files"] = target["files"].as_array().map(|files| json!(files)).unwrap_or(json!([]));
+            row["fileCount"] = json!(target["fileCount"].as_u64().unwrap_or(0));
+        }
         *target = row.clone();
         results.push(row);
     }
-    data["syncConflictPolicy"] = json!(choice.policy.lock().await.clone());
-    settings::write(&app, &data)?;
-    *state.settings.lock().await = Some(data);
+    let mut guard = state.settings.lock().await;
+    let mut current = guard.as_ref().ok_or("설정을 불러오세요.")?.clone();
+    let updated = &data["workspaces"][&id];
+    let current_workspace = &mut current["workspaces"][&id];
+    for field in ["last", "integrityRevision"] {
+        current_workspace[field] = updated[field].clone();
+    }
+    if updated["layout"] != original_layout {
+        current_workspace["layout"] = updated["layout"].clone();
+    }
+    if let (Some(areas), Some(updated_areas)) = (current_workspace["areas"].as_array_mut(), updated["areas"].as_array()) {
+        for area in areas {
+            if let Some(updated_area) = updated_areas.iter().find(|row| row["id"] == area["id"]) {
+                area["last"] = updated_area["last"].clone();
+                area["integrityRevision"] = updated_area["integrityRevision"].clone();
+            }
+        }
+    }
+    if !background {
+        current["syncConflictPolicy"] = json!(choice.policy.lock().await.clone());
+    }
+    settings::write(&app, &current)?;
+    *guard = Some(current);
+    drop(guard);
+    drop(running);super::server::publish(&app).await;
     Ok(results)
 }
 
@@ -1064,10 +1347,7 @@ pub async fn nas_list_local(
         return Err("로컬 폴더 경로를 확인하세요.".into());
     }
     let session = connection(&state).await?;
-    let id = settings::profile_id(
-        &session.origin.origin().ascii_serialization(),
-        &session.user,
-    );
+    let id = session.id();
     let data = app_settings(&app, &state).await?;
     let downloads = app
         .path()

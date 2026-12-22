@@ -1466,7 +1466,7 @@ function drawUpdate() {
     checking: 'GitHub에서 업데이트를 확인하는 중입니다.',
     current: '이 채널에서 받을 수 있는 새 버전이 없습니다.',
     missing: 'GitHub 릴리스에 설치 파일 또는 서명 목록이 빠져 있습니다.',
-    error: errors[update?.issue] || errors.connection,
+    error: update?.message || errors[update?.issue] || errors.connection,
     unsupported: '이 빌드는 GitHub 자동 업데이트를 지원하지 않습니다.'
   };
   const message = messages[update?.phase] || (tag ? update.phase === 'available' ? tag + ' 사용 가능' : label : '');
@@ -4779,4 +4779,13 @@ api.state().then(apply).catch(error => {
   $('login-form').inert = false;
   $('login-button').disabled = true;
   notice('login-error', error.message);
+});
+
+// The Rust host keeps OS drop paths native and sends an expiring selection ID.
+// The same attachment/upload flows render their existing progress and errors.
+window.addEventListener('sonac-native-drop', event => {
+  const id = event.detail?.id;
+  if (typeof id !== 'string' || document.querySelector('dialog[open]')) return;
+  if (!$('ai-home').hidden) void attachAiFiles(id);
+  else if (browserMode === 'remote' && !$('browser').hidden && state.settings?.remoteWrites) uploadNasFiles(browserPath, id);
 });

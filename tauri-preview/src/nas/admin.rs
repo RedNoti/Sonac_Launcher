@@ -66,6 +66,9 @@ async fn administrator(session: &NasSession, info: &Value) -> Result<bool> {
 }
 
 pub(super) async fn status(session: &NasSession) -> Result<Value> {
+    if session.provider != "synology" {
+        return Ok(json!({"admin": false, "resources": false, "storage": false, "logs": false}));
+    }
     let info = discover(session).await?;
     let admin = administrator(session, &info).await?;
     Ok(

@@ -68,8 +68,13 @@ jobs:
       - run: npm run check
       - run: node --test test/update-manifest.test.js test/tauri-bridge.test.js
       - run: node scripts/tauri-preview.mjs
+        env:
+          SONAC_FIREBASE_CONFIG: ${{ secrets.SONAC_FIREBASE_CONFIG }}
       - run: node scripts/stage-rust-upgrade.mjs ${{ matrix.artifact }}
       - run: cargo test --locked --manifest-path tauri-preview/Cargo.toml
+      - name: Verify live update discovery and published signatures
+        if: runner.os == 'Linux'
+        run: cargo test --locked --manifest-path tauri-preview/Cargo.toml public_release_manifests_match_the_existing_signing_key -- --ignored
       - name: Build native installer
         working-directory: tauri-preview
         run: npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} --config tauri.upgrade.build.json
@@ -83,6 +88,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/rust-upgrade-smoke.mjs
+      - name: Verify Linux package install and launch
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb
+          sudo apt-get install -y "$(realpath dist/*.deb)"
+          SONAC_UPGRADE_SMOKE_OUTPUT="$RUNNER_TEMP/sonac-linux-smoke.json" timeout 45s xvfb-run -a sonac-launcher
+          node -e 'const out=require(process.env.RUNNER_TEMP+"/sonac-linux-smoke.json"); if(out.identifier!=="kr.sonac.launcher" || out.version!==require("./package.json").version) process.exit(1)'
       - uses: actions/upload-artifact@v4
         with:
           name: rust-upgrade-${{ matrix.artifact }}
@@ -109,4 +121,4 @@ jobs:
         run: |
           tag="a$(node -p "require('./package.json').releaseVersion")"
           test "$(git rev-parse HEAD)" = "$(git rev-parse "$tag^{commit}")"
-          gh release create "$tag" --verify-tag --latest --title "a0.6.0 · Rust 전환" --notes-file docs/releases/a0.6.0.md dist/*
+          gh release create "$tag" --verify-tag --latest --title "$tag" --notes-file "docs/releases/$tag.md" dist/*

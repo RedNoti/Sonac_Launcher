@@ -23,10 +23,14 @@ const WORKSPACE_FIELDS: &[&str] = &[
     "integrityRevision",
     "videoFolder",
     "musicFolder",
+    "mediaFolders",
 ];
 
 pub fn profile_id(url: &str, user: &str) -> String {
-    let profile = json!({ "provider": "synology", "url": url, "user": user });
+    storage_profile_id("synology",url,user)
+}
+pub fn storage_profile_id(provider:&str,url:&str,user:&str)->String {
+    let profile = json!({ "provider": provider, "url": url, "user": user });
     format!("{:x}", Sha256::digest(profile.to_string()))
 }
 
@@ -66,7 +70,21 @@ pub fn load(app: &AppHandle) -> Result<Value, String> {
         .map_err(|e| e.to_string())?
         .join("settings.json");
     match read(&destination) {
-        Ok(data) => return Ok(data),
+        Ok(mut data) => {
+            if data["rustMigrationVersion"].as_u64().unwrap_or(0)<2 {
+                let source=app.path().config_dir().map_err(|e|e.to_string())?.join("sonac launcher/settings.json");
+                if let Ok(legacy)=read(&source) {
+                    let imported=import(&legacy);
+                    for key in ["usageMode","usageFeatures","terminalCommands","extractInPlace","extractPromptPreference","launchAtLogin","hideMenuBarIcon","serverFiles","monitoring","activeProfile","autoLoginPaused"] {
+                        if data.get(key).is_none_or(|value|value.is_null()) {data[key]=imported[key].clone();}
+                    }
+                    if let Some(rows)=imported["profiles"].as_array(){for row in rows{if data["profiles"].as_array().is_some_and(|profiles|profiles.len()<30&&!profiles.iter().any(|profile|profile["id"]==row["id"])){data["profiles"].as_array_mut().unwrap().push(row.clone());}}}
+                    if let Some(workspaces)=imported["workspaces"].as_object(){for(id,workspace)in workspaces{if data["workspaces"][id].is_null(){data["workspaces"][id]=workspace.clone();}}}
+                }
+                data["rustMigrationVersion"]=json!(2);write(app,&data)?;
+            }
+            return Ok(data);
+        },
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(_) => return Err("Rust 설정 파일을 읽을 수 없습니다.".into()),
     }
@@ -90,52 +108,40 @@ pub fn load(app: &AppHandle) -> Result<Value, String> {
 
 fn import(source: &Value) -> Value {
     let mut destination = json!({
-        "version": 1, "profiles": [], "workspaces": {},
+        "version": 1, "rustMigrationVersion":2, "profiles": [], "workspaces": {},
+        "autoLoginPaused":source["autoLoginPaused"]==true,
+        "usageMode": source["usageMode"], "usageFeatures": source["usageFeatures"],
+        "terminalCommands": source["terminalCommands"].as_array().cloned().unwrap_or_default(),
+        "extractInPlace": source["extractInPlace"] == true,
+        "launchAtLogin": source["launchAtLogin"] == true,
+        "hideMenuBarIcon": source["hideMenuBarIcon"] == true,
+        "extractPromptPreference": source["extractPromptPreference"],
         "lightMode": source["lightMode"] == true,
         "skipFileConfirmations": source["skipFileConfirmations"] == true,
         "syncConflictPolicy": source["syncConflictPolicy"].as_str().unwrap_or("ask")
     });
-    // The legacy app supports both top-level NAS data and a single older scope.
-    // Multiple account scopes need account selection before they can be imported.
-    let old_scopes = source["launcherNas"].as_object();
-    let scope = if source["connections"].is_array() || source["workspaces"].is_object() {
-        source
-    } else if let Some(scopes) = old_scopes.filter(|scopes| scopes.len() == 1) {
-        scopes.values().next().unwrap_or(source)
-    } else {
-        if old_scopes.is_some_and(|scopes| scopes.len() > 1) {
-            destination["migrationNotice"] = json!(
-                "기존 계정별 설정이 여러 개입니다. Rust 개발판에서 사용할 계정을 다시 등록하세요."
-            );
+    let mut scopes=vec![source];
+    if let Some(old)=source["launcherNas"].as_object(){scopes.extend(old.values());}
+    for scope in scopes {
+        let profiles=scope["connections"].as_array().map(|rows|rows.iter().map(|row|&row["profile"]).collect::<Vec<_>>()).unwrap_or_else(||vec![&scope["profile"]]);
+        for profile in profiles {
+            let(Some(url),Some(user))=(profile["url"].as_str(),profile["user"].as_str())else{continue;};
+            let Some(provider)=profile["provider"].as_str().filter(|provider|["synology","webdav"].contains(provider))else{continue;};
+            if user.is_empty(){continue;}let id=storage_profile_id(provider,url,user);
+            if destination["profiles"].as_array().is_none_or(|rows|rows.len()>=30||rows.iter().any(|row|row["id"]==id)){continue;}
+            destination["profiles"].as_array_mut().unwrap().push(json!({"id":id,"provider":provider,"url":url,"user":user,"name":profile["name"].as_str().unwrap_or("NAS"),"pin":profile["pin"].as_str().unwrap_or_default(),"saved":false}));
+            let mut workspace=workspace_defaults();if let Some(old)=scope["workspaces"][&id].as_object(){for key in WORKSPACE_FIELDS{if let Some(value)=old.get(*key){workspace[*key]=value.clone();}}}
+            destination["workspaces"][&id]=workspace;
+            if scope["profile"]["url"]==url&&scope["profile"]["user"]==user&&destination["activeProfile"].is_null(){destination["activeProfile"]=json!(id);}
         }
-        source
-    };
-    let profiles = scope["connections"]
-        .as_array()
-        .map(|rows| rows.iter().map(|row| &row["profile"]).collect::<Vec<_>>())
-        .unwrap_or_else(|| vec![&scope["profile"]]);
-    for profile in profiles.into_iter().take(30) {
-        let (Some(url), Some(user)) = (profile["url"].as_str(), profile["user"].as_str()) else {
-            continue;
-        };
-        if profile["provider"] != "synology" || user.is_empty() {
-            continue;
-        }
-        let id = profile_id(url, user);
-        destination["profiles"].as_array_mut().unwrap().push(json!({
-            "id": id, "provider": "synology", "url": url, "user": user,
-            "name": profile["name"].as_str().unwrap_or("NAS"),
-            "pin": profile["pin"].as_str().unwrap_or_default(), "saved": false
-        }));
-        let mut workspace = workspace_defaults();
-        if let Some(old) = scope["workspaces"][&id].as_object() {
-            for key in WORKSPACE_FIELDS {
-                if let Some(value) = old.get(*key) {
-                    workspace[*key] = value.clone();
-                }
-            }
-        }
-        destination["workspaces"][&id] = workspace;
+    }
+    // Public project metadata is retained; encrypted credentials are imported
+    // separately over the native migration pipe.
+    for key in ["serverFiles", "monitoring", "updateServerResume"] {
+        if source[key].is_object() { destination[key] = source[key].clone(); }
+    }
+    if let Some(scopes) = destination["monitoring"].as_object_mut() {
+        for value in scopes.values_mut() { if let Some(fields) = value.as_object_mut() { fields.remove("webhook"); } }
     }
     destination
 }

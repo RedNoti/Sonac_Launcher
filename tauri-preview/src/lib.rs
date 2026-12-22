@@ -3,6 +3,8 @@ mod benchmark;
 mod credentials;
 mod nas;
 mod settings;
+mod terminal;
+mod update_scripts;
 
 #[tauri::command]
 fn preview_state() -> Value {
@@ -45,7 +47,10 @@ fn preview_files(folder: &str) -> Vec<Value> {
 pub fn run() {
     tauri::Builder::default()
         .manage(nas::NasState::default())
+        .manage(terminal::TerminalState::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+
         .setup(|app| {
             #[cfg(desktop)]
             if let Some(output) = std::env::var_os("SONAC_UPGRADE_SMOKE_OUTPUT") {
@@ -82,13 +87,48 @@ pub fn run() {
                 };
                 app.handle().exit(status);
             }
-            let _ = app;
+            #[cfg(desktop)] app.handle().plugin(tauri_plugin_autostart::Builder::new().app_name("sonac launcher").build())?;
+            use tauri::Manager;
+            nas::desktop::initialize(app.handle(), &app.state::<nas::NasState>()).map_err(std::io::Error::other)?;
+            nas::drops::register(app.handle());
+            nas::monitor::schedule(app.handle().clone());
+            nas::background::schedule(app.handle().clone());
+            nas::updater::schedule(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler({
+            let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             preview_state,
             preview_files,
+            terminal::terminal_open,
+            terminal::terminal_start,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_close,
+            terminal::terminal_commands,
             nas::nas_state,
+            nas::desktop::uninstall_mac,
+            nas::updater::update_check,
+            nas::updater::update_install,
+            nas::server::server_action,
+            nas::monitor::monitor_action,
+            nas::mail::mail_action,
+            nas::ai::ai_action,
+            nas::ai::ai_chat,
+            nas::ai::ai_cancel,
+            nas::preferences::usage_mode,
+            nas::auth::firebase_login,
+            nas::auth::firebase_logout,
+            nas::auth::firebase_restore,
+            nas::media::media_open,
+            nas::media::media_compatible,
+            nas::media::media_close,
+            nas::media::media_folder,
+            nas::media::media_metadata,
+            nas::media::media_subtitle,
+            nas::github::github_action,
+            nas::layout::nas_layout,
+            nas::layout::nas_open_link,
             nas::nas_login,
             nas::nas_logout,
             nas::nas_list,
@@ -100,6 +140,9 @@ pub fn run() {
             nas::admin::nas_admin_read,
             nas::files::nas_mkdir,
             nas::files::nas_rename,
+            nas::files::nas_delete,
+            nas::files::nas_move,
+            nas::files::nas_extract,
             nas::transfers::nas_choose_local,
             nas::transfers::nas_list_local,
             nas::transfers::nas_settings,
@@ -109,7 +152,22 @@ pub fn run() {
             benchmark::benchmark_list,
             benchmark::benchmark_copy,
             benchmark::benchmark_report,
-        ])
-        .run(tauri::generate_context!())
-        .expect("failed to start the sonac launcher Tauri preview");
+            ];
+            move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+                if !["main", "terminal"].contains(&invoke.message.webview().label()) {
+                    invoke.resolver.reject("외부 페이지에서는 앱 기능을 호출할 수 없습니다.");
+                    return true;
+                }
+                handler(invoke)
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("failed to start the sonac launcher")
+        .run(|app,event| {
+            if matches!(event,tauri::RunEvent::Exit) {
+                use tauri::Manager;
+                nas::server::shutdown(&app.state::<nas::NasState>());
+                app.state::<terminal::TerminalState>().shutdown();
+            }
+        });
 }

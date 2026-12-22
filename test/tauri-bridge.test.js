@@ -80,5 +80,5 @@ test('registration removal refreshes UI state after the Rust operation', async (
 test('unsupported features and Rust failures produce errors rather than fake success', async () => {
   const page = bridge(async () => { throw 'NAS 로그인 세션이 만료됐습니다.'; });
   await assert.rejects(page.api.list('/Shared'), /세션이 만료/);
-  await assert.rejects(page.api.mailAccounts(), /옮기는 중/);
+  await assert.rejects(page.api.mailAccounts(), /현재 사용할 수 없습니다/);
 });

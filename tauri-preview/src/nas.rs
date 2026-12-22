@@ -5,8 +5,26 @@ use std::sync::{
 };
 use tauri::AppHandle;
 pub mod admin;
+pub mod auth;
+pub mod ai;
+pub mod ai_files;
+pub mod mail;
+pub mod mail_transport;
+pub mod server;
+pub mod monitor;
+pub mod updater;
+pub mod desktop;
+pub mod background;
+pub mod drops;
+pub mod tls;
+pub mod dav;
 pub mod files;
+pub mod github;
+pub mod integrity;
+pub mod layout;
+pub mod media;
 pub mod prompts;
+pub mod preferences;
 pub mod transfers;
 pub mod workspace;
 use reqwest::{header, Client, Response, Url};
@@ -25,9 +43,21 @@ type Result<T> = std::result::Result<T, String>;
 
 #[derive(Default)]
 pub struct NasState {
+    dropped: std::sync::Mutex<Option<drops::DropFiles>>,
+    upload_retries: Mutex<std::collections::HashMap<String,transfers::UploadRetry>>,
+    sync_running: AtomicBool,
+    desktop: desktop::DesktopState,
+    updater: updater::UpdateState,
+    server: server::ServerState,
+    monitor: monitor::MonitorState,
+    mail: mail::MailState,
+    ai: ai::AiState,
+    auth: auth::AuthState,
+    pending_usage: Mutex<Option<Value>>,
+    media: media::MediaState,
     current: Mutex<Option<Arc<NasSession>>>,
     transfers: Mutex<()>,
-    settings: Mutex<Option<Value>>,
+    pub(crate) settings: Mutex<Option<Value>>,
     picked: Mutex<Option<std::path::PathBuf>>,
     prompt: Mutex<Option<(String, tokio::sync::oneshot::Sender<Value>)>>,
 }
@@ -35,6 +65,8 @@ pub struct NasState {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoginInput {
+    #[serde(default="default_provider")]
+    provider: String,
     url: String,
     name: String,
     user: String,
@@ -46,6 +78,8 @@ pub struct LoginInput {
     remember: bool,
 }
 
+fn default_provider()->String {"synology".into()}
+
 struct Api {
     name: &'static str,
     url: Url,
@@ -53,6 +87,12 @@ struct Api {
 }
 
 struct NasSession {
+    provider: String,
+    dav: Option<dav::Dav>,
+    profile_url: String,
+    profile_pin: String,
+    recovery: Mutex<Option<Arc<NasSession>>>,
+    renewable: AtomicBool,
     client: Client,
     origin: Url,
     name: String,
@@ -81,7 +121,14 @@ pub(crate) fn endpoint(input: &str) -> Result<Url> {
     } else {
         format!("https://{input}")
     };
-    let url = Url::parse(&address).map_err(|_| "NAS의 HTTPS 주소를 확인하세요.")?;
+    let mut url = Url::parse(&address).map_err(|_| "NAS의 HTTPS 주소를 확인하세요.")?;
+    if !url.username().is_empty()||url.password().is_some()||url.query().is_some()||url.fragment().is_some(){return Err("계정 정보와 쿼리를 제외한 HTTPS 주소를 입력하세요.".into());}
+    if url.scheme()=="https" && url.host_str()==Some("quickconnect.to") && url.port().is_none() {
+        let alias=url.path().trim_matches('/').to_lowercase();
+        if !alias.is_empty()&&alias.len()<=63&&alias.as_bytes()[0].is_ascii_lowercase()&&alias.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-') {
+            url=Url::parse(&format!("https://{alias}.quickconnect.to")).map_err(|_|"QuickConnect 주소를 확인하세요.")?;
+        }
+    }
     if url.scheme() != "https"
         || url.host_str().is_none()
         || !url.username().is_empty()
@@ -91,12 +138,6 @@ pub(crate) fn endpoint(input: &str) -> Result<Url> {
         || url.fragment().is_some()
     {
         return Err("NAS의 HTTPS 호스트와 포트만 입력하세요.".into());
-    }
-    if url
-        .host_str()
-        .is_some_and(|host| host == "quickconnect.to" || host.ends_with(".quickconnect.to"))
-    {
-        return Err("Rust 개발판에서는 NAS의 직접 HTTPS 주소를 사용하세요.".into());
     }
     Ok(url)
 }
@@ -190,8 +231,13 @@ fn valid_session_id(id: &str) -> bool {
 }
 
 impl NasSession {
+    fn id(&self)->String {settings::storage_profile_id(&self.provider,&self.profile_url,&self.user)}
+    async fn create_folder(&self,folder:&str,name:&str)->Result<()> {if let Some(dav)=&self.dav{return dav.mkdir(folder,name).await;}let api=self.mkdir.as_ref().ok_or("폴더 만들기 API를 사용할 수 없습니다.")?;self.request(api,"create",&[("folder_path",&json!([folder]).to_string()),("name",&json!([name]).to_string())]).await?;Ok(())}
     async fn login(input: &LoginInput, secret: &credentials::NasSecret) -> Result<Self> {
-        let origin = endpoint(&input.url)?;
+        if input.provider=="webdav" {return dav::login(input,secret).await;}
+        if input.provider!="synology" {return Err("저장소 종류를 확인하세요.".into());}
+        let profile = endpoint(&input.url)?;
+        let origin = tls::quick_connect(&profile).await?;
         let name = input.name.trim();
         let user = input.user.trim();
         if name.is_empty()
@@ -205,18 +251,9 @@ impl NasSession {
         {
             return Err("NAS 이름, 사용자의 계정과 비밀번호, OTP를 확인하세요.".into());
         }
-        if !input.pin.trim().is_empty() {
-            return Err("인증서 지문이 설정된 NAS는 기존 앱에서 사용하세요.".into());
-        }
+        let client=tls::client(input.pin.trim())?;
+        let mut session=Self::authenticate(
 
-        let client = Client::builder()
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(Duration::from_secs(30))
-            .build()
-            .map_err(network_error)?;
-        Self::authenticate(
             client,
             origin,
             name,
@@ -224,8 +261,8 @@ impl NasSession {
             secret,
             &input.otp,
             input.remember,
-        )
-        .await
+        ).await?;
+        session.profile_url=profile.origin().ascii_serialization();session.profile_pin=input.pin.trim().to_owned();Ok(session)
     }
 
     async fn authenticate(
@@ -314,6 +351,12 @@ impl NasSession {
             _ => None,
         };
         let session = Self {
+            provider: "synology".into(),
+            dav: None,
+            profile_url: origin.origin().ascii_serialization(),
+            profile_pin: String::new(),
+            recovery: Mutex::new(None),
+            renewable: AtomicBool::new(false),
             client,
             origin: origin.clone(),
             name: name.into(),
@@ -339,10 +382,11 @@ impl NasSession {
             let _ = session.logout().await;
             return Err(error);
         }
+        session.renewable.store(true,Ordering::Release);
         Ok(session)
     }
 
-    async fn request(&self, api: &Api, method: &str, fields: &[(&str, &str)]) -> Result<Value> {
+    async fn request_once(&self, api: &Api, method: &str, fields: &[(&str, &str)]) -> Result<Value> {
         let mut form = vec![
             ("api", api.name),
             ("version", api.version.as_str()),
@@ -354,7 +398,7 @@ impl NasSession {
         form.extend_from_slice(fields);
         let response = self
             .client
-            .post(api.url.clone())
+            .post(self.origin.join(api.url.path()).map_err(|_| "NAS API 주소를 확인하세요.")?)
             .header(header::COOKIE, &self.cookie)
             .form(&form)
             .send()
@@ -363,7 +407,26 @@ impl NasSession {
         dsm_data(response).await
     }
 
+    async fn renew(&self, previous: Option<Arc<NasSession>>) -> Result<Arc<NasSession>> {
+        let mut guard=self.recovery.lock().await;
+        if let Some(active)=guard.as_ref(){if previous.as_ref().is_none_or(|previous|!Arc::ptr_eq(active,previous)){return Ok(active.clone());}}
+        let old=guard.as_deref().unwrap_or(self);let mut secret=old.secret.clone();secret.device_id=old.device_id.clone();
+        let origin=if old.profile_url.contains(".quickconnect.to"){tls::quick_connect(&endpoint(&old.profile_url)?).await?}else{old.origin.clone()};let mut renewed=Box::pin(Self::authenticate(old.client.clone(),origin,&old.name,&old.user,&secret,"",old.remember)).await?;renewed.profile_url=old.profile_url.clone();renewed.profile_pin=old.profile_pin.clone();
+        renewed.remote_writes.store(self.remote_writes.load(Ordering::Relaxed),Ordering::Relaxed);
+        if let (Ok(previous),Ok(mut current))=(self.admin.read(),renewed.admin.write()){*current=previous.clone();}
+        if renewed.remember{let id=settings::profile_id(&renewed.profile_url,&renewed.user);let mut saved=renewed.secret.clone();saved.device_id=renewed.device_id.clone();let _=credentials::store(&id,&saved);}
+        let renewed=Arc::new(renewed);*guard=Some(renewed.clone());Ok(renewed)
+    }
+    async fn request(&self,api:&Api,method:&str,fields:&[(&str,&str)])->Result<Value>{
+        let active=self.recovery.lock().await.clone();let current=active.as_deref().unwrap_or(self);
+        match current.request_once(api,method,fields).await {
+            Err(error) if expired_session(&error)&&self.renewable.load(Ordering::Acquire)=>self.renew(active).await?.request_once(api,method,fields).await,
+            result=>result,
+        }
+    }
+
     async fn files(&self, folder: &str) -> Result<Vec<Value>> {
+        if let Some(dav)=&self.dav {return dav.list(folder).await;}
         if !valid_folder(folder) {
             return Err("NAS 폴더 경로를 확인하세요.".into());
         }
@@ -419,18 +482,23 @@ impl NasSession {
     }
 
     async fn logout(&self) -> Result<()> {
-        self.request(&self.auth, "logout", &[("session", FILE_STATION)])
-            .await
-            .map(|_| ())
+        if self.dav.is_some(){return Ok(());}
+        let active=self.recovery.lock().await.clone();let current=active.as_deref().unwrap_or(self);
+        current.request_once(&current.auth,"logout",&[("session",FILE_STATION)]).await.map(|_|())
     }
 }
 
 fn snapshot(session: Option<&NasSession>, data: &Value) -> Value {
+    let features = data["usageFeatures"].as_array().cloned().unwrap_or_else(|| match data["usageMode"].as_str() {
+        Some("nas") => vec![json!("nas"), json!("mail")], Some("both") => vec![json!("nas"),json!("server"),json!("mail")], Some("server") => vec![json!("server")], Some("mail") => vec![json!("mail")], _ => Vec::new()
+    });
     let mut state = json!({
-        "versionLabel": "Rust 개발판", "usageMode": "nas", "usageFeatures": ["nas"],
+        "versionLabel":format!("a{}",option_env!("SONAC_RELEASE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))),"packaged":!cfg!(debug_assertions), "usageMode": data["usageMode"], "usageFeatures": features,
         "connected": session.is_some(), "nasProfiles": data["profiles"], "runningAreas": [],
         "lightMode": data["lightMode"] == true, "skipFileConfirmations": data["skipFileConfirmations"] == true,
         "syncConflictPolicy": data["syncConflictPolicy"],
+        "extractInPlace": data["extractInPlace"] == true,
+        "skipExtractConfirmation": data["extractPromptPreference"]["skip"] == true,
         "loginError": data["migrationNotice"],
         "nasAdmin": { "admin": false }
     });
@@ -440,14 +508,19 @@ fn snapshot(session: Option<&NasSession>, data: &Value) -> Value {
             .read()
             .map(|value| value.clone())
             .unwrap_or_else(|_| json!({"admin":false}));
-        let url = session.origin.origin().ascii_serialization();
-        let id = settings::profile_id(&url, &session.user);
-        state["profile"] = json!({ "provider": "synology", "url": url, "user": session.user, "name": session.name });
+        let url = session.profile_url.clone();
+        let id = session.id();
+        state["profile"] = json!({ "provider": session.provider, "url": url, "user": session.user, "name": session.name,"pin":session.profile_pin });
         state["settings"] = data["workspaces"][&id]
             .as_object()
             .map(|_| data["workspaces"][&id].clone())
             .unwrap_or_else(settings::workspace_defaults);
         state["settings"]["remoteWrites"] = json!(session.remote_writes.load(Ordering::Relaxed));
+        if let Some(account) = data["workspaces"][&id]["github"].as_object() {
+            state["github"] =
+                json!({"login":account.get("login"),"tracked":account.get("tracked")});
+            state["settings"].as_object_mut().unwrap().remove("github");
+        }
     }
     state
 }
@@ -473,23 +546,40 @@ pub async fn nas_preference(
         .transfers
         .try_lock()
         .map_err(|_| "진행 중인 파일 작업이 끝난 뒤 설정을 변경하세요.")?;
+    if name=="automaticSync" {
+        let enabled=value.as_bool().ok_or("동기화 설정 값을 확인하세요.")?;let session=connection(&state).await?;let id=session.id();let mut data=app_settings(&app,&state).await?;if data["workspaces"][&id].is_null(){data["workspaces"][&id]=settings::workspace_defaults();}data["workspaces"][&id]["automatic"]=json!(enabled);settings::write(&app,&data)?;*state.settings.lock().await=Some(data);return nas_state(app,state.clone()).await;
+    }
+    if matches!(name.as_str(), "trayVisible" | "launchAtLogin") {
+        desktop::preference(&app, &state, &name, value.as_bool().ok_or("설정 값을 확인하세요.")?).await?;
+        return nas_state(app, state.clone()).await;
+    }
     match name.as_str() {
         "syncConflictPolicy" if matches!(value.as_str(), Some("ask" | "keep" | "replace")) => {}
-        "lightMode" | "skipFileConfirmations" if value.is_boolean() => {}
-        _ => return Err("이 설정은 아직 Rust 개발판으로 옮기는 중입니다.".into()),
+        "lightMode" | "skipFileConfirmations" | "extractInPlace" | "skipExtractConfirmation" if value.is_boolean() => {}
+        _ => return Err("지원하지 않는 설정입니다.".into()),
     }
     let mut data = app_settings(&app, &state).await?;
-    data[&name] = value;
+    if name == "skipExtractConfirmation" { data["extractPromptPreference"] = json!({"version":1,"skip":value}); } else { data[&name] = value; }
     settings::write(&app, &data)?;
     *state.settings.lock().await = Some(data.clone());
-    let session = state.current.lock().await;
-    Ok(snapshot(session.as_deref(), &data))
+    drop(_guard);
+    nas_state(app, state.clone()).await
 }
 
 #[tauri::command]
 pub async fn nas_state(app: AppHandle, state: State<'_, NasState>) -> Result<Value> {
     let settings = app_settings(&app, &state).await?;
-    Ok(snapshot(state.current.lock().await.as_deref(), &settings))
+    let mut value = snapshot(state.current.lock().await.as_deref(), &settings);
+    auth::enrich(&state, &mut value).await;
+    server::enrich(&app, &state, &mut value).await?;
+    value["aiUsage"] = state.ai.usage.lock().await.clone();
+    value["update"] = state.updater.view.lock().await.clone();
+    value["launchAtLogin"] = settings["launchAtLogin"].clone();
+    desktop::enrich(&state, &mut value);
+    value["syncingAll"]=json!(state.sync_running.load(Ordering::Acquire));
+    if let Some(session)=state.current.lock().await.as_ref(){let id=session.id();let mut sync=settings["workspaces"][&id]["last"].clone();if !sync.is_object(){sync=json!({});}sync["running"]=json!(state.sync_running.load(Ordering::Acquire));value["sync"]=sync;}
+
+    Ok(value)
 }
 
 #[tauri::command]
@@ -503,8 +593,8 @@ pub async fn nas_login(
     if current.is_some() {
         return Err("다른 NAS에 연결하기 전에 로그아웃하세요.".into());
     }
-    let url = endpoint(&input.url)?.origin().ascii_serialization();
-    let id = settings::profile_id(&url, input.user.trim());
+    let url = if input.provider=="webdav"{dav::endpoint(&input.url)?.to_string()}else{endpoint(&input.url)?.origin().ascii_serialization()};
+    let id = settings::storage_profile_id(&input.provider,&url,input.user.trim());
     if existing_settings["profiles"]
         .as_array()
         .is_some_and(|profiles| {
@@ -512,9 +602,6 @@ pub async fn nas_login(
         })
     {
         return Err("NAS 계정은 최대 30개까지 등록할 수 있습니다.".into());
-    }
-    if !input.pin.trim().is_empty() {
-        return Err("인증서 지문이 설정된 NAS는 기존 앱에서 사용하세요.".into());
     }
     let mut secret = if input.remember && input.password.is_empty() {
         let key = id.clone();
@@ -557,20 +644,22 @@ pub async fn nas_login(
         .ok_or("NAS 설정 목록이 올바르지 않습니다.")?;
     if let Some(profile) = profiles.iter_mut().find(|row| row["id"] == id) {
         profile["name"] = json!(session.name);
-        if saved {
-            profile["saved"] = json!(true);
-        }
+        profile["pin"]=json!(session.profile_pin);
+        profile["saved"] = json!(saved);
     } else if profiles.len() < 30 {
-        profiles.push(json!({"id":id, "name":session.name, "url":url, "user":session.user, "provider":"synology", "saved":saved}));
+        profiles.push(json!({"id":id, "name":session.name, "url":url, "user":session.user, "provider":session.provider, "pin":session.profile_pin, "saved":saved}));
     }
+    updated["activeProfile"]=json!(id);
+    updated["autoLoginPaused"]=json!(false);
     if let Err(error) = settings::write(&app, &updated) {
         let _ = session.logout().await;
         return Err(error);
     }
-    let result = snapshot(Some(&session), &updated);
     *data = Some(updated);
     *current = Some(Arc::new(session));
-    Ok(result)
+    drop(data);
+    drop(current);
+    nas_state(app, state.clone()).await
 }
 
 async fn connection(state: &NasState) -> Result<Arc<NasSession>> {
@@ -599,47 +688,12 @@ fn transient_read_failure(message: &str) -> bool {
 async fn list_with_recovery(state: &NasState, folder: &str) -> Result<Vec<Value>> {
     let session = connection(state).await?;
     match session.files(folder).await {
-        Ok(files) => return Ok(files),
         Err(error) if transient_read_failure(&error) => {
             tokio::time::sleep(Duration::from_millis(750)).await;
-            return session.files(folder).await;
+            session.files(folder).await
         }
-        Err(error) if expired_session(&error) => {}
-        Err(error) => return Err(error),
+        result => result,
     }
-    // Serialize renewal and reuse a session already renewed by another read.
-    let renewed = {
-        let mut current = state.current.lock().await;
-        let active = current.as_ref().ok_or("저장소에 로그인하세요.")?;
-        if !Arc::ptr_eq(active, &session) {
-            active.clone()
-        } else {
-            let mut secret = session.secret.clone();
-            secret.device_id = session.device_id.clone();
-            let renewed = NasSession::authenticate(
-                session.client.clone(),
-                session.origin.clone(),
-                &session.name,
-                &session.user,
-                &secret,
-                "",
-                session.remember,
-            )
-            .await
-            .map_err(|error| format!("NAS 재연결에 실패했습니다. 다시 로그인하세요. · {error}"))?;
-            renewed.remote_writes.store(
-                session.remote_writes.load(Ordering::Relaxed),
-                Ordering::Relaxed,
-            );
-            if let (Ok(previous), Ok(mut cached)) = (session.admin.read(), renewed.admin.write()) {
-                *cached = previous.clone();
-            }
-            let renewed = Arc::new(renewed);
-            *current = Some(renewed.clone());
-            renewed
-        }
-    };
-    renewed.files(folder).await
 }
 
 #[tauri::command]
@@ -648,16 +702,18 @@ pub async fn nas_list(state: State<'_, NasState>, folder: String) -> Result<Vec<
 }
 
 #[tauri::command]
-pub async fn nas_logout(app: AppHandle, state: State<'_, NasState>) -> Result<Value> {
+pub async fn nas_logout(app: AppHandle, state: State<'_, NasState>,pause_auto:Option<bool>) -> Result<Value> {
     let _transfer = state
         .transfers
         .try_lock()
         .map_err(|_| "전송 또는 동기화가 끝난 뒤 로그아웃하세요.")?;
     let mut current = state.current.lock().await;
+    state.media.clear();
+    state.ai.cancel().await;
     if let Some(session) = current.take() {
         let _ = session.logout().await;
     }
-    Ok(snapshot(None, &app_settings(&app, &state).await?))
+    let mut data=app_settings(&app,&state).await?;data["autoLoginPaused"]=json!(pause_auto.unwrap_or(true));settings::write(&app,&data)?;*state.settings.lock().await=Some(data);drop(current);drop(_transfer);nas_state(app,state.clone()).await
 }
 
 #[tauri::command]
@@ -668,7 +724,7 @@ pub async fn nas_remote_writes(
 ) -> Result<Value> {
     let session = connection(&state).await?;
     session.remote_writes.store(enabled, Ordering::Relaxed);
-    Ok(snapshot(Some(&session), &app_settings(&app, &state).await?))
+    nas_state(app, state.clone()).await
 }
 
 #[cfg(test)]
@@ -686,10 +742,10 @@ mod tests {
             "https://someone@nas.example.test",
             "https://nas.example.test/webapi",
             "https://nas.example.test/?q=1",
-            "https://sample.quickconnect.to",
         ] {
             assert!(endpoint(value).is_err(), "{value}");
         }
+        assert_eq!(endpoint("https://sample.quickconnect.to").unwrap().host_str(), Some("sample.quickconnect.to"));
     }
 
     #[test]

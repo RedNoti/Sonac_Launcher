@@ -1,18 +1,23 @@
 {
   "name": "sonac_launcher",
   "productName": "sonac launcher",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Windows·macOS·Linux용 개인 파일 런처",
   "main": "src/main.js",
   "private": true,
   "scripts": {
-    "start": "electron .",
+    "start": "npm run start:rust",
+    "start:legacy": "electron .",
     "migrate:rust-accounts": "node scripts/tauri-preview.mjs && electron scripts/migrate-tauri-accounts.cjs",
     "start:rust": "node scripts/tauri-preview.mjs && cargo run --locked --manifest-path tauri-preview/Cargo.toml",
-    "build": "npm run build:mac && npm run build:win",
-    "build:mac": "node scripts/package.mjs mac arm64",
-    "build:linux": "node scripts/package.mjs linux x64",
-    "build:win": "node scripts/package.mjs win",
+    "build": "node scripts/build-native.mjs",
+    "build:legacy": "npm run build:legacy:mac && npm run build:legacy:win && npm run build:legacy:linux",
+    "build:mac": "node scripts/build-native.mjs mac",
+    "build:legacy:mac": "node scripts/package.mjs mac arm64",
+    "build:linux": "node scripts/build-native.mjs linux",
+    "build:legacy:linux": "node scripts/package.mjs linux x64",
+    "build:win": "node scripts/build-native.mjs win",
+    "build:legacy:win": "node scripts/package.mjs win",
     "check": "node --check src/main.js && node --check src/app/preload.js && node --check src/nas/storage.js && node --check src/sync/sync.js && node --check src/sync/sync-conflicts.js && node --check src/ui/app.js && node --check src/ui/shared/home-layout.js && node --check src/mail/mail-service.js && node --check src/mail/mail-handlers.js && node --check src/ui/mail/mail-ui.js && node --check src/mail/mail-attachments.js && node --check src/platform/windows-shell.js && node --check src/ui/server/dashboard.js && node --check src/nas/nas-admin.js && node --check src/ui/nas/admin-ui.js && node --check src/server/http-probe.js && node --check src/server/menu-discovery.js && node --check src/server/update-resume.js && node --check src/ui/shared/mobile-ui.js && node --check src/ui/shared/notice-dock.js && node --check src/ui/workspace/workspace-ui.js && node --check src/nas/transfer-session.js && node --check src/ui/terminal/terminal-ui.mjs",
     "test": "node --test"
   },
@@ -38,7 +43,7 @@
     "electron": "45.4.1",
     "resedit": "3.1.1"
   },
-  "releaseVersion": "0.6.0",
+  "releaseVersion": "0.6.1",
   "overrides": {
     "@firebase/firestore": {
       "@grpc/grpc-js": "1.14.7"

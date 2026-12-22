@@ -1,6 +1,6 @@
 {
-  "productName": "sonac launcher Rust Preview",
-  "version": "0.6.0",
+  "productName": "sonac launcher",
+  "version": "0.6.1",
   "identifier": "kr.sonac.launcher.preview",
   "build": {
     "frontendDist": "../.tauri-preview-ui"
@@ -9,13 +9,13 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "sonac launcher · a0.6.0 Rust 시험판",
+        "title": "sonac launcher · a0.6.1",
         "width": 1120,
         "height": 820
       }
     ],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: http://127.0.0.1:*; frame-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*; base-uri 'none'; form-action 'none'; media-src 'self' blob: http://127.0.0.1:*; worker-src 'self' blob:"
     }
   },
   "bundle": {
@@ -30,7 +30,7 @@
       "deb"
     ],
     "publisher": "Sonac Studio",
-    "shortDescription": "Sonac Launcher Rust preview",
+    "shortDescription": "Sonac Launcher",
     "macOS": {
       "signingIdentity": "-"
     }

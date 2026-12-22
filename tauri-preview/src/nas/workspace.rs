@@ -148,10 +148,7 @@ pub async fn nas_workspace(
         .map_err(|_| "진행 중인 파일 작업이 끝난 뒤 설정을 변경하세요.")?;
     let session = connection(&state).await?;
     let mut data = app_settings(&app, &state).await?;
-    let id = settings::profile_id(
-        &session.origin.origin().ascii_serialization(),
-        &session.user,
-    );
+    let id = session.id();
     if data["workspaces"][&id].is_null() {
         data["workspaces"][&id] = settings::workspace_defaults();
     }
@@ -167,14 +164,7 @@ pub async fn nas_workspace(
     }
     let result = if action == "areaSave" {
         let name = label(&input)?.to_owned();
-        if input["source"] != "nas" {
-            return Err("이 개발판에서는 NAS 동기화 항목을 등록할 수 있습니다.".into());
-        }
-        if input["automatic"] == true {
-            return Err(
-                "Rust 개발판의 자동 동기화는 아직 연결 중입니다. 수동 동기화로 등록하세요.".into(),
-            );
-        }
+        let source = input["source"].as_str().filter(|value| ["nas","github"].contains(value)).ok_or("NAS 또는 GitHub를 선택하세요.")?;
         let old_id = input["id"].as_str().unwrap_or_default();
         let previous = workspace["areas"]
             .as_array()
@@ -192,11 +182,15 @@ pub async fn nas_workspace(
         if super::transfers::canonical_directory(&local).await? != local {
             return Err("저장 폴더가 변경됐습니다.".into());
         }
-        let remote = input["remote"].as_str().ok_or("NAS 폴더를 확인하세요.")?;
-        if remote == "/" || !valid_folder(remote) {
-            return Err("NAS 공유 폴더를 선택하세요.".into());
-        }
-        list_with_recovery(&state, remote).await?;
+        let remote = if source == "nas" {
+            let remote = input["remote"].as_str().filter(|remote| (*remote != "/" || session.provider=="webdav") && valid_folder(remote)).ok_or("NAS 공유 폴더를 선택하세요.")?;
+            list_with_recovery(&state,remote).await?; remote
+        } else {
+            let repository=input["repository"].as_str().ok_or("GitHub 저장소를 선택하세요.")?;
+            super::github::source_access(&app,&state,repository).await?;
+            let branch=input["branch"].as_str().unwrap_or_default();
+            if branch.len()>255 || branch.chars().any(char::is_control) {return Err("GitHub 브랜치를 확인하세요.".into());} ""
+        };
         let group = input["groupId"]
             .as_str()
             .ok_or("동기화 영역을 선택하세요.")?;
@@ -227,14 +221,15 @@ pub async fn nas_workspace(
             .and_then(|row| row["id"].as_str())
             .map(str::to_owned)
             .unwrap_or_else(identifier);
-        let mut area = json!({"id":area_id,"name":name,"source":"nas","groupId":group,"local":local,"remote":remote,"automatic":false});
+        let mut area = json!({"id":area_id,"name":name,"source":source,"groupId":group,"local":local,"remote":remote,"automatic":input["automatic"]==true});
+        if source=="github" {area["repository"]=input["repository"].clone();area["branch"]=input["branch"].as_str().unwrap_or_default().into();}
         if let Some(previous) = &previous {
             if previous["remote"] != remote
                 && previous["integrityKey"]
                     .as_str()
                     .is_some_and(|key| !key.is_empty())
             {
-                return Err("서명 검증이 설정된 폴더는 기존 앱에서 변경하세요.".into());
+                return Err("서명 검증이 설정된 항목은 동기화를 해제한 뒤 새 폴더로 다시 등록하세요.".into());
             }
             if previous["local"] == input["local"] && previous["remote"] == remote {
                 for field in ["last", "integrityKey", "integrityRevision"] {

@@ -26,6 +26,7 @@ pub async fn nas_prompt_answer(
     id: String,
     answer: Value,
 ) -> Result<()> {
+    let answer = if let Some(value) = answer.as_str() { json!({"value":value}) } else { answer };
     let mut pending = state.prompt.lock().await;
     if pending.as_ref().is_none_or(|(expected, _)| expected != &id) {
         return Err("이미 닫힌 확인창입니다.".into());
