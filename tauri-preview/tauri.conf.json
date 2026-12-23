@@ -1,6 +1,6 @@
 {
   "productName": "sonac launcher",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "identifier": "kr.sonac.launcher.preview",
   "build": {
     "frontendDist": "../.tauri-preview-ui"
@@ -9,7 +9,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "sonac launcher · a0.6.4",
+        "title": "sonac launcher · a0.6.5",
         "width": 1120,
         "height": 820
       }
