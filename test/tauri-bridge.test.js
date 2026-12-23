@@ -82,3 +82,42 @@ test('unsupported features and Rust failures produce errors rather than fake suc
   await assert.rejects(page.api.list('/Shared'), /세션이 만료/);
   await assert.rejects(page.api.mailAccounts(), /현재 사용할 수 없습니다/);
 });
+
+test('the terminal opens in the main app and returns home without closing its sessions', async () => {
+  const calls = [];
+  const page = bridge(async command => {
+    calls.push(command);
+    return command === 'nas_state' ? { terminalOpen: calls.at(-2) === 'terminal_open' } : undefined;
+  });
+  let state;
+  page.api.onState(value => { state = value; });
+  await page.api.terminal();
+  assert.equal(state.terminalOpen, true);
+  await page.window.sonacTerminalHome();
+  assert.equal(state.terminalOpen, false);
+  assert.deepEqual(calls, ['terminal_open', 'nas_state', 'terminal_hide', 'nas_state']);
+});
+
+test('the embedded terminal uses the parent native IPC channel', async () => {
+  const calls = [];
+  let home = false;
+  let receive;
+  const parent = {
+    launcher: { platform: 'darwin' },
+    __TAURI__: { core: {
+      invoke: async (name, input) => { calls.push(name); if (input?.updates) input.updates.receive({ data: 'ready' }); },
+      Channel: class { constructor(callback) { this.receive = callback; } }
+    }},
+    sonacTerminalHome: async () => { home = true; }
+  };
+  const window = { parent };
+  const document = { body: { dataset: {} } };
+  vm.runInNewContext(fs.readFileSync('tauri-preview/terminal-bridge.js', 'utf8'), { window, document });
+  window.terminal.onData(value => { receive = value.data; });
+  await window.terminal.start(1, 80, 24);
+  await window.terminal.home();
+  assert.deepEqual(calls, ['terminal_start']);
+  assert.equal(receive, 'ready');
+  assert.equal(home, true);
+  assert.equal(document.body.dataset.windowChrome, 'native');
+});

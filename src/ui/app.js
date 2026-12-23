@@ -360,6 +360,10 @@ function showPage() {
   const hideHome = showMail || showMusic || showVideo || choosing || showSettings || !state.connected || !!showServer || !!aiOpen || !!browserMode || githubOpen || state.terminalOpen;
   if (home.hidden && !hideHome) home.style.setProperty('--tile-page-delay', pageTransition ? '260ms' : '0ms');
   home.hidden = hideHome;
+  const terminal = $('terminal-embedded');
+  terminal.hidden = !state.terminalOpen;
+  const terminalFrame = terminal.querySelector('iframe');
+  if (state.terminalOpen && !terminalFrame.hasAttribute('src')) terminalFrame.src = 'terminal/terminal.html';
   drawMusicPanel();
   drawAiBackgroundNotice();
   $('github-page').hidden = !state.connected || !!browserMode || !githubOpen;
@@ -1757,6 +1761,11 @@ function drawSettings() {
   $('settings-extract-destination').value = state.extractInPlace ? 'here' : 'folder';
   $('account-writes').checked = !!settings?.remoteWrites;
   $('settings-auto-sync').checked = !!settings?.automatic;
+  $('settings-sync-schedule').value = state.syncSchedule?.mode || 'daily';
+  $('settings-sync-time').value = state.syncSchedule?.time || '09:00';
+  $('settings-sync-time-row').hidden = $('settings-sync-schedule').value !== 'time';
+  $('settings-sync-interval-row').hidden = $('settings-sync-schedule').value !== 'interval';
+  window.refreshSonacSelects?.();
   $('settings-sync-remove').hidden = !settings?.remote && !settings?.local;
   $('settings-sync-remove').disabled = !!(state.syncingAll || state.sync?.running || state.sync?.checking);
   for (const id of ['settings-media-nav', 'settings-sync-nav', 'nas-account-row', 'github-account-row', 'nas-write-setting',
@@ -2338,6 +2347,7 @@ function openEditor() {
 }
 
 document.body.dataset.platform = api.platform;
+document.body.dataset.windowChrome = api.nativeTitlebar ? "native" : "overlay";
 $('video-back').append(icon('back'));
 $('sync-now').append(icon('sync', '#cbd8ef'));
 $('nas-edit').append(icon('pencil', '#cbd8ef'));
@@ -4041,6 +4051,15 @@ for (const id of ['settings-sync-conflict-ask', 'settings-sync-conflict-policy']
   control.addEventListener('change', busy(control, async () => {
     const policy = $('settings-sync-conflict-ask').checked ? 'ask' : $('settings-sync-conflict-policy').value;
     apply(await api.setPreference('syncConflictPolicy', policy));
+  }, error => { drawSettings(); reportSettings(error); }));
+}
+for (const id of ['settings-sync-schedule', 'settings-sync-time']) {
+  const control = $(id);
+  control.addEventListener('change', busy(control, async () => {
+    apply(await api.setPreference('syncSchedule', {
+      mode: $('settings-sync-schedule').value,
+      time: $('settings-sync-time').value || '09:00'
+    }));
   }, error => { drawSettings(); reportSettings(error); }));
 }
 $('settings-extract-destination').addEventListener('change', busy($('settings-extract-destination'), async () => {

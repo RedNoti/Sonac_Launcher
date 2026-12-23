@@ -7,6 +7,9 @@ import {createHash} from 'node:crypto';
 const require=createRequire(import.meta.url);
 const {version,releaseVersion}=require('../package.json');
 const tag='a'+releaseVersion;
+const baseline = process.env.SONAC_UPGRADE_BASELINE || 'a0.6.1';
+if (!['a0.5.9.6', 'a0.6.1'].includes(baseline)) throw Error('Unsupported upgrade test baseline.');
+const legacy = baseline === 'a0.5.9.6';
 const nativeHelpers=await fs.readFile('tauri-preview/src/update_scripts.rs','utf8');
 const installerScript=name=>{
   const match=nativeHelpers.match(new RegExp('pub const '+name+': &str = r###"([\\s\\S]*?)"###;','u'));
@@ -16,8 +19,8 @@ const installerScript=name=>{
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'sonac-upgrade-test-'));
 const old=path.join(root,'old');await fs.mkdir(old);
 const suffix=process.platform==='win32'?'win-x64.msi':'mac-arm64.dmg';
-console.log('Downloading the published a0.5.9.6 installer.');
-exec('gh',['release','download','a0.5.9.6','--repo','RedNoti/Sonac_Launcher','--pattern','*'+suffix,'--dir',old],{stdio:'inherit',timeout:120000});
+console.log('Downloading the published '+baseline+' installer.');
+exec('gh',['release','download',baseline,'--repo','RedNoti/Sonac_Launcher','--pattern','*'+suffix,'--dir',old],{stdio:'inherit',timeout:120000});
 const previous=path.join(old,(await fs.readdir(old)).find(name=>name.endsWith(suffix)));
 const incoming=path.resolve('dist','sonac_launcher-'+releaseVersion+'-'+suffix);
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH|PRIVATE_KEY/iu.test(key)));
@@ -44,12 +47,14 @@ try{
   if(process.platform==='win32'){
     const destination=path.join(root,'custom install folder');
     const log=path.join(root,'old-msi.log');
-    console.log('Installing a0.5.9.6 into a custom Windows directory.');
+    console.log('Installing '+baseline+' into a custom Windows directory.');
     await run(path.join(env.SystemRoot,'System32','msiexec.exe'),
       ['/i',`"${previous}"`,'/qn','/norestart','SONAC_UPDATE=1',`INSTALLFOLDER="${destination}"`,'/L*v',`"${log}"`],
       {windowsVerbatimArguments:true});
     const installed=path.join(destination,'sonac launcher.exe');
-    if(!await exists(installed)||!await exists(path.join(destination,'resources','app.asar')))throw Error('Legacy Electron fixture was not installed into the requested folder.');
+    if(!await exists(installed))throw Error('Previous app was not installed into the requested folder.');
+    if(legacy && !await exists(path.join(destination,'resources','app.asar')))throw Error('Legacy Electron fixture is missing.');
+    if(!legacy && (await fs.readFile(path.join(destination,'resources','sonac-release.txt'),'utf8')).trim()!==baseline)throw Error('Previous native release marker mismatch.');
     const work=path.join(root,'helper');const logs=path.join(root,'logs');await fs.mkdir(work);await fs.mkdir(logs);
     const script=path.join(work,'install.ps1');await fs.writeFile(script,installerScript('WINDOWS'));
     console.log('Running the native updater hidden PowerShell helper.');
@@ -71,7 +76,7 @@ try{
       throw Error('Launcher restarted outside the original install directory: ' + actualPath);
     }
     verifyRestart(app);
-    console.log('Verified Electron a0.5.9.6 -> '+tag+': custom install folder, helper-ready handshake, same MSI family, release marker, removal of Electron and automatic Rust relaunch.');
+    console.log('Verified '+baseline+' -> '+tag+': custom install folder, helper-ready handshake, same MSI family, release marker, automatic app relaunch.');
   }else if(process.platform==='darwin'){
     const mount=path.join(root,'old-mount');await fs.mkdir(mount);
     exec('hdiutil',['attach','-readonly','-nobrowse','-noautoopen','-mountpoint',mount,previous],{stdio:'pipe'});
@@ -103,7 +108,7 @@ try{
     }
     const app=JSON.parse(await fs.readFile(smoke));
     verifyRestart(app);
-    console.log('Verified Electron a0.5.9.6 -> '+tag+': existing app path, bundle identity, code signature, bundle replacement and automatic Rust relaunch.');
+    console.log('Verified '+baseline+' -> '+tag+': existing app path, bundle identity, code signature, bundle replacement and automatic Rust relaunch.');
   }else throw Error('Upgrade smoke is supported on Windows and Mac.');
   if(await fs.readFile(legacyFile,'utf8')!==original)throw Error('Legacy settings were modified during the upgrade.');
   console.log('Verified original settings preserved and NAS profiles/workspaces/theme migrated by the restarted Rust app.');

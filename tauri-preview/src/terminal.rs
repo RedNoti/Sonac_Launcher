@@ -2,6 +2,7 @@
 use crate::{nas::NasState, settings};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     collections::HashMap,
     io::{Read, Write},
@@ -23,10 +24,10 @@ impl Drop for Session {
     }
 }
 #[derive(Default, Clone)]
-pub struct TerminalState(Arc<Mutex<HashMap<u32, Session>>>);
-impl TerminalState { pub fn shutdown(&self) { if let Ok(mut rows)=self.0.lock() { rows.clear(); } } }
+pub struct TerminalState(Arc<Mutex<HashMap<u32, Session>>>, Arc<AtomicBool>);
+impl TerminalState { pub fn is_open(&self) -> bool { self.1.load(Ordering::Acquire) } pub fn shutdown(&self) { if let Ok(mut rows)=self.0.lock() { rows.clear(); } } }
 fn terminal_only(window: &WebviewWindow) -> Result<()> {
-    if window.label() != "terminal" {
+    if !["main", "terminal"].contains(&window.label()) {
         return Err("터미널 창에서만 실행할 수 있습니다.".into());
     }
     Ok(())
@@ -43,27 +44,14 @@ fn size(cols: u16, rows: u16) -> Result<PtySize> {
     })
 }
 #[tauri::command]
-pub fn terminal_open(app: AppHandle, state: State<'_, TerminalState>) -> Result<()> {
-    if let Some(window) = app.get_webview_window("terminal") {
-        return window.set_focus().map_err(|e| e.to_string());
-    }
-    let window = tauri::WebviewWindowBuilder::new(
-        &app,
-        "terminal",
-        tauri::WebviewUrl::App("terminal/terminal.html".into()),
-    )
-    .title("소낙 런처 · 터미널")
-    .inner_size(1000.0, 720.0)
-    .build()
-    .map_err(|e| e.to_string())?;
-    let sessions = state.0.clone();
-    window.on_window_event(move |event| {
-        if matches!(event, tauri::WindowEvent::Destroyed) {
-            if let Ok(mut rows) = sessions.lock() {
-                rows.clear();
-            }
-        }
-    });
+pub fn terminal_open(state: State<'_, TerminalState>) -> Result<()> {
+    state.1.store(true, Ordering::Release);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn terminal_hide(state: State<'_, TerminalState>) -> Result<()> {
+    state.1.store(false, Ordering::Release);
     Ok(())
 }
 #[tauri::command]
@@ -265,7 +253,8 @@ pub fn terminal_close(
     } else {
         sessions.clear();
         drop(sessions);
-        window.close().map_err(|e| e.to_string())?;
+        state.1.store(false, Ordering::Release);
+        if window.label() == "terminal" { window.close().map_err(|e| e.to_string())?; }
     }
     Ok(())
 }

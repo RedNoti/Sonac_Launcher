@@ -84,6 +84,10 @@
     stateListener?.(state);
     return state;
   }
+  window.sonacTerminalHome = async () => {
+    await call('terminal_hide');
+    stateListener?.(await call('nas_state'));
+  };
   const mail = (action, input) => call('mail_action', { action, input, updates: channel(info => transferListener?.(info)) });
   async function server(action, input) {
     try { return await prompted('server_action', { action, input }); }
@@ -97,6 +101,7 @@
   if (window.__TAURI__.event?.listen) void window.__TAURI__.event.listen('launcher-drop', event => window.dispatchEvent(new CustomEvent('sonac-native-drop', { detail: event.payload })));
   window.launcher = new Proxy({
     platform,
+    nativeTitlebar: true,
     state: () => call('nas_state'),
     mailState: id => mail('state', { id }),
     mailTest: input => mail('test', input),
@@ -144,7 +149,7 @@
     areaRun: id => sync(crypto.randomUUID(), id),
     logout,
     switchNas: () => logout(false),
-    terminal: () => call('terminal_open'),
+    terminal: async () => { await call('terminal_open'); stateListener?.(await call('nas_state')); },
     serverUpdaterLogin: input => call('firebase_login', { input }),
     serverUpdaterLogout: (forget = false) => call('firebase_logout', { forget }),
     serverUpdaterRestore: () => call('firebase_restore'),

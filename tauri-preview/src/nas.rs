@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 pub mod admin;
 pub mod auth;
 pub mod ai;
@@ -46,6 +46,7 @@ pub struct NasState {
     dropped: std::sync::Mutex<Option<drops::DropFiles>>,
     upload_retries: Mutex<std::collections::HashMap<String,transfers::UploadRetry>>,
     sync_running: AtomicBool,
+    background_started: std::sync::OnceLock<std::time::Instant>,
     desktop: desktop::DesktopState,
     updater: updater::UpdateState,
     server: server::ServerState,
@@ -546,6 +547,15 @@ pub async fn nas_preference(
         .transfers
         .try_lock()
         .map_err(|_| "진행 중인 파일 작업이 끝난 뒤 설정을 변경하세요.")?;
+    if name == "syncSchedule" {
+        let schedule = background::validate_schedule(&value)?;
+        let mut data = app_settings(&app, &state).await?;
+        data["syncSchedule"] = schedule;
+        settings::write(&app, &data)?;
+        *state.settings.lock().await = Some(data);
+        drop(_guard);
+        return nas_state(app, state).await;
+    }
     if name=="automaticSync" {
         let enabled=value.as_bool().ok_or("동기화 설정 값을 확인하세요.")?;let session=connection(&state).await?;let id=session.id();let mut data=app_settings(&app,&state).await?;if data["workspaces"][&id].is_null(){data["workspaces"][&id]=settings::workspace_defaults();}data["workspaces"][&id]["automatic"]=json!(enabled);settings::write(&app,&data)?;*state.settings.lock().await=Some(data);return nas_state(app,state.clone()).await;
     }
@@ -570,6 +580,8 @@ pub async fn nas_preference(
 pub async fn nas_state(app: AppHandle, state: State<'_, NasState>) -> Result<Value> {
     let settings = app_settings(&app, &state).await?;
     let mut value = snapshot(state.current.lock().await.as_deref(), &settings);
+    value["terminalOpen"] = json!(app.state::<crate::terminal::TerminalState>().is_open());
+    value["syncSchedule"] = settings.get("syncSchedule").cloned().unwrap_or_else(|| json!({"mode":"daily","time":"09:00"}));
     auth::enrich(&state, &mut value).await;
     server::enrich(&app, &state, &mut value).await?;
     value["aiUsage"] = state.ai.usage.lock().await.clone();

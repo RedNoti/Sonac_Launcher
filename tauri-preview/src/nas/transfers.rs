@@ -1198,6 +1198,7 @@ pub async fn nas_sync(
             if background && data["syncConflictPolicy"].as_str().unwrap_or("ask")=="ask" {"keep".to_owned()} else {data["syncConflictPolicy"].as_str().unwrap_or("ask").to_owned()},
         ),
     };
+    let schedule = data.get("syncSchedule").cloned().unwrap_or_else(|| json!({"mode":"daily","time":"09:00"}));
     let workspace = &mut data["workspaces"][&id];
     let original_layout = workspace["layout"].clone();
     let mut jobs = Vec::new();
@@ -1225,8 +1226,11 @@ pub async fn nas_sync(
     if background {
         let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
         let interval=workspace["interval"].as_u64().unwrap_or(5).clamp(1,1440)*60000;
-        jobs.retain(|(area, _, job)| (area.is_none() || job["automatic"] == true)
-            && job["last"]["checkedAt"].as_u64().is_none_or(|at| now.saturating_sub(at) >= interval));
+        let local = chrono::Local::now();
+        let today = local.format("%Y-%m-%d").to_string();
+        let minute = chrono::Timelike::hour(&local) * 60 + chrono::Timelike::minute(&local);
+        let uptime = state.background_started.get_or_init(Instant::now).elapsed().as_millis() as u64;
+        jobs.retain(|(_, _, job)| super::background::due(job, &schedule, now, &today, minute, uptime, interval));
     }
     if jobs.is_empty() {
         return Err("먼저 동기화 폴더를 선택하세요.".into());
@@ -1302,6 +1306,11 @@ pub async fn nas_sync(
             Some(index) => &mut workspace["areas"][index]["last"],
             None => &mut workspace["last"],
         };
+        if row["errors"].as_u64() == Some(0) && row["pending"] != true {
+            row["lastSuccessfulDate"] = json!(chrono::Local::now().format("%Y-%m-%d").to_string());
+        } else if let Some(date) = target["lastSuccessfulDate"].as_str() {
+            row["lastSuccessfulDate"] = json!(date);
+        }
         if row["pending"] == true {
             row["files"] = target["files"].as_array().map(|files| json!(files)).unwrap_or(json!([]));
             row["fileCount"] = json!(target["fileCount"].as_u64().unwrap_or(0));

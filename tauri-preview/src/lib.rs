@@ -101,6 +101,7 @@ pub fn run() {
             preview_state,
             preview_files,
             terminal::terminal_open,
+            terminal::terminal_hide,
             terminal::terminal_start,
             terminal::terminal_write,
             terminal::terminal_resize,

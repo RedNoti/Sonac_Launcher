@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; connect-src 'self'; worker-src 'self'; font-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
   <title>sonac launcher</title>
   <script src="shared/theme.js"></script>
+  <script defer src="shared/responsive-ui.js"></script>
   <link rel="stylesheet" href="styles/style.css">
   <script defer src="preview/browser-preview.js"></script>
   <script defer src="shared/icons.js"></script>
@@ -15,11 +16,13 @@
   <script defer src="server/dashboard.js"></script>
   <script defer src="nas/admin-ui.js"></script>
   <script defer src="shared/home-layout.js"></script>
+  <script defer src="shared/select-controls.js"></script>
   <script defer src="app.js"></script>
   <script defer src="shared/ui-feedback.js"></script>
   <script defer src="shared/mobile-ui.js"></script>
 </head>
 <body>
+  <section id="terminal-embedded" aria-label="터미널" hidden><iframe title="터미널"></iframe></section>
   <main id="usage-setup" class="usage-setup" aria-label="첫 실행 설정" hidden>
     <div id="usage-form" class="usage-card">
       <div class="usage-steps">
@@ -650,8 +653,20 @@
         </section>
         <div class="settings-group">
           <label class="setting-option">
-            <span>자동 동기화 <small>아래에 지정한 NAS 폴더를 주기적으로 확인합니다.</small></span>
+            <span>자동 동기화 <small>선택한 시점에 등록한 폴더를 동기화합니다.</small></span>
             <input id="settings-auto-sync" class="setting-switch" type="checkbox" role="switch">
+          </label>
+          <label class="setting-option">
+            <span>자동 동기화 시점</span>
+            <select id="settings-sync-schedule" aria-label="자동 동기화 시점">
+              <option value="daily">하루 첫 실행 시</option>
+              <option value="interval">설정한 간격마다</option>
+              <option value="time">매일 지정한 시간</option>
+            </select>
+          </label>
+          <label id="settings-sync-time-row" class="setting-option" hidden>
+            <span>동기화 시간 <small>앱이 종료돼 있었다면 다음 실행 시 동기화합니다.</small></span>
+            <input id="settings-sync-time" type="time" value="09:00" aria-label="동기화 시간">
           </label>
           <form id="settings-form">
             <label>클라우드 폴더
@@ -660,7 +675,7 @@
             <label>이 PC의 폴더
               <span class="picker"><input name="local" readonly placeholder="저장할 위치 선택"><button id="pick-local" type="button">찾아보기</button></span>
             </label>
-            <label>자동 확인 간격
+            <label id="settings-sync-interval-row">자동 확인 간격
               <select name="interval">
                 <option value="1">1분</option><option value="5">5분</option><option value="15">15분</option><option value="30">30분</option><option value="60">60분</option>
               </select>
