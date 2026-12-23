@@ -335,9 +335,11 @@ if (mode === 'verify-key') {
 } else if (mode === 'verify-published') {
   const { tag } = await verifyMetadata();
   const expectedNames = new Set(releaseAssetPaths().map(file => path.basename(file)));
-  const release = JSON.parse(exec('gh', ['release', 'view', tag, '--json', 'tagName,name,isDraft,isPrerelease,isLatest,url,assets'], { encoding: 'utf8' }));
-  if (release.tagName !== tag || release.isDraft || release.isPrerelease || !release.isLatest) {
-    throw Error(`Published release ${tag} state mismatch: ${JSON.stringify({ isDraft: release.isDraft, isPrerelease: release.isPrerelease, isLatest: release.isLatest })}`);
+  const release = JSON.parse(exec('gh', ['release', 'view', tag, '--json', 'tagName,name,isDraft,isPrerelease,url,assets'], { encoding: 'utf8' }));
+  const latestTag = exec('gh', ['release', 'view', '--json', 'tagName', '--jq', '.tagName'], { encoding: 'utf8' }).trim();
+  const isLatest = latestTag === tag;
+  if (release.tagName !== tag || release.isDraft || release.isPrerelease || !isLatest) {
+    throw Error(`Published release ${tag} state mismatch: ${JSON.stringify({ isDraft: release.isDraft, isPrerelease: release.isPrerelease, isLatest })}`);
   }
   const uploadedNames = new Set((release.assets || []).map(asset => asset.name));
   if (uploadedNames.size !== expectedNames.size || [...expectedNames].some(name => !uploadedNames.has(name))) {
@@ -366,7 +368,7 @@ if (mode === 'verify-key') {
   const summary = [
     `## Release ${tag} Verified`,
     `- URL: ${release.url}`,
-    `- Latest: ${release.isLatest}, Draft: ${release.isDraft}, Prerelease: ${release.isPrerelease}`,
+    `- Latest: ${isLatest}, Draft: ${release.isDraft}, Prerelease: ${release.isPrerelease}`,
     '',
     '| Target | Installer | Size (bytes) | SHA-256 | Existing Key Signature |',
     '| --- | --- | --- | --- | --- |',

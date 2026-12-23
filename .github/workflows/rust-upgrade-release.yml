@@ -193,6 +193,8 @@ jobs:
       - run: node scripts/stage-rust-upgrade.mjs linux-x64
       - run: cargo test --locked --manifest-path tauri-preview/Cargo.toml
       - name: Verify live update discovery and published signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: cargo test --locked --manifest-path tauri-preview/Cargo.toml public_release_manifests_match_the_existing_signing_key -- --ignored
       - name: Build native installer
         working-directory: tauri-preview

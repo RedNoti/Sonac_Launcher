@@ -23,7 +23,19 @@ fn verify(record:&Value,target:&str)->Result<()> {
     VerifyingKey::from_public_key_pem(KEY).map_err(|_|"업데이트 공개키를 읽을 수 없습니다.")?.verify_strict(bytes.as_bytes(),&Signature::from_slice(&signature).map_err(|_|"업데이트 서명을 확인할 수 없습니다.")?).map_err(|_|"업데이트 목록의 서명을 확인할 수 없습니다.".into())
 }
 async fn client()->Result<Client>{Client::builder().https_only(true).redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(8)).timeout(Duration::from_secs(300)).build().map_err(network_error)}
-async fn get(url:Url,accept:&str)->Result<Response>{let client=client().await?;let mut url=url;for _ in 0..5{let response=client.get(url.clone()).header("User-Agent","sonac-launcher").header("Accept",accept).send().await.map_err(|_|"업데이트 서버에 연결할 수 없습니다.")?;if response.status().is_redirection(){let next=response.headers().get(header::LOCATION).and_then(|value|value.to_str().ok()).and_then(|value|url.join(value).ok()).ok_or("업데이트 다운로드 주소를 확인하세요.")?;if !["https://github.com","https://api.github.com","https://release-assets.githubusercontent.com","https://objects.githubusercontent.com"].contains(&next.origin().ascii_serialization().as_str())||!next.username().is_empty()||next.password().is_some(){return Err("업데이트 다운로드 경로를 확인할 수 없습니다.".into());}url=next;continue;}if !response.status().is_success(){return Err(format!("업데이트 요청에 실패했습니다. (HTTP {})",response.status().as_u16()));}return Ok(response);}Err("업데이트 다운로드 경로가 너무 많습니다.".into())}
+async fn get(url:Url,accept:&str)->Result<Response>{
+    let client=client().await?;let mut url=url;
+    for _ in 0..5{
+        let mut req=client.get(url.clone()).header("User-Agent","sonac-launcher").header("Accept",accept);
+        #[cfg(test)]
+        if url.host_str()==Some("api.github.com"){if let Ok(token)=std::env::var("GH_TOKEN"){if !token.is_empty(){req=req.bearer_auth(token);}}}
+        let response=req.send().await.map_err(|_|"업데이트 서버에 연결할 수 없습니다.")?;
+        if response.status().is_redirection(){let next=response.headers().get(header::LOCATION).and_then(|value|value.to_str().ok()).and_then(|value|url.join(value).ok()).ok_or("업데이트 다운로드 주소를 확인하세요.")?;if !["https://github.com","https://api.github.com","https://release-assets.githubusercontent.com","https://objects.githubusercontent.com"].contains(&next.origin().ascii_serialization().as_str())||!next.username().is_empty()||next.password().is_some(){return Err("업데이트 다운로드 경로를 확인할 수 없습니다.".into());}url=next;continue;}
+        if !response.status().is_success(){return Err(format!("업데이트 요청에 실패했습니다. (HTTP {})",response.status().as_u16()));}
+        return Ok(response);
+    }
+    Err("업데이트 다운로드 경로가 너무 많습니다.".into())
+}
 async fn json_response(mut response:Response,limit:usize)->Result<Value>{let mut bytes=Vec::new();while let Some(chunk)=response.chunk().await.map_err(|_|"업데이트 응답이 끊겼습니다.")?{if bytes.len()+chunk.len()>limit{return Err("업데이트 응답이 너무 큽니다.".into());}bytes.extend_from_slice(&chunk);}serde_json::from_slice(&bytes).map_err(|_|"업데이트 목록을 읽을 수 없습니다.".into())}
 async fn phase(app:&AppHandle,state:&NasState,value:Value){*state.updater.view.lock().await=value;server::publish(app).await;}
 async fn find_offer(current: &str, target: &str) -> Result<Option<(Value, String)>> {
