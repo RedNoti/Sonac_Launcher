@@ -5,6 +5,13 @@ const packageInfo = JSON.parse(await fs.readFile('package.json'));
 const config = JSON.parse(await fs.readFile('tauri-preview/tauri.upgrade.conf.json'));
 const target = process.argv[2];
 config.version = packageInfo.version;
+const baseConfig = JSON.parse(await fs.readFile('tauri-preview/tauri.conf.json'));
+config.app = {
+  ...baseConfig.app,
+  windows: baseConfig.app.windows.map(window => ({
+    ...window, title: 'sonac launcher · a' + packageInfo.releaseVersion
+  }))
+};
 if (target === 'linux-x64') config.mainBinaryName = 'sonac-launcher';
 
 const marker = 'tauri-preview/resources/sonac-release.txt';

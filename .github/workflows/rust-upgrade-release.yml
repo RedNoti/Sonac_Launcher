@@ -121,4 +121,10 @@ jobs:
         run: |
           tag="a$(node -p "require('./package.json').releaseVersion")"
           test "$(git rev-parse HEAD)" = "$(git rev-parse "$tag^{commit}")"
-          gh release create "$tag" --verify-tag --latest --title "$tag" --notes-file "docs/releases/$tag.md" dist/*
+          if gh release view "$tag" --json isDraft --jq .isDraft > release-state.txt 2>/dev/null; then
+            test "$(cat release-state.txt)" = true
+            gh release upload "$tag" dist/* --clobber
+            gh release edit "$tag" --draft=false --prerelease=false --latest --title "$tag" --notes-file "docs/releases/$tag.md"
+          else
+            gh release create "$tag" --verify-tag --latest --title "$tag" --notes-file "docs/releases/$tag.md" dist/*
+          fi

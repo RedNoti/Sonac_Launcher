@@ -21,6 +21,7 @@ else if(mode==='prepare'){
   const privateKey=key();
   const config={...JSON.parse(await fs.readFile('tauri-preview/tauri.conf.json')), ...JSON.parse(await fs.readFile('tauri-preview/tauri.upgrade.build.json'))};
   if(config.identifier!=='kr.sonac.launcher'||config.version!==pkg.version||pkg.releaseVersion!==pkg.version)throw Error('Upgrade identity/version mismatch.');
+  if(config.app?.windows?.[0]?.title!=='sonac launcher · a'+pkg.releaseVersion)throw Error('Window title version mismatch.');
   const extension={'mac-arm64':'.dmg','win-x64':'.msi','linux-x64':'.deb'}[target];
   if(!extension)throw Error('Unsupported target.');
   const bundles=(await files('tauri-preview/target')).filter(file=>file.endsWith(extension)&&file.includes(`${path.sep}bundle${path.sep}`)&&path.basename(file).includes('_'+pkg.version+'_')&&!path.basename(file).toLowerCase().includes('preview'));
