@@ -6,10 +6,16 @@ import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
 const require=createRequire(import.meta.url);
 const {version,releaseVersion}=require('../package.json');
+const {parseTag,compareVersions}=require('../src/updates/update-manifest');
 const tag='a'+releaseVersion;
-const baseline = process.env.SONAC_UPGRADE_BASELINE || 'a0.6.1';
-if (!['a0.5.9.6', 'a0.6.1'].includes(baseline)) throw Error('Unsupported upgrade test baseline.');
-const legacy = baseline === 'a0.5.9.6';
+const repository=process.env.GITHUB_REPOSITORY||'RedNoti/Sonac_Launcher';
+const baseline=(process.env.SONAC_UPGRADE_BASELINE||
+  exec('gh',['api',`repos/${repository}/releases/latest`,'--jq','.tag_name'],{encoding:'utf8',timeout:30000}).trim());
+const parsedBaseline=parseTag(baseline);
+if(!parsedBaseline||compareVersions(parsedBaseline.version,releaseVersion)>=0){
+  throw Error(`Unsupported upgrade test baseline ${baseline} for ${tag}.`);
+}
+const legacy=compareVersions(parsedBaseline.version,'0.6.0')<0;
 const nativeHelpers=await fs.readFile('tauri-preview/src/update_scripts.rs','utf8');
 const installerScript=name=>{
   const match=nativeHelpers.match(new RegExp('pub const '+name+': &str = r###"([\\s\\S]*?)"###;','u'));

@@ -9,26 +9,30 @@ on:
         type: string
         required: false
       mac_image:
-        description: Apple Silicon runner image for Rust release retries
+        description: Apple Silicon runner image for Rust release builds or retries
         type: choice
-        options: [macos-15, macos-26]
-        default: macos-15
-      reuse_verified_mac:
-        description: Finish the a0.6.0 retry with the verified Mac artifact
-        type: boolean
-        default: false
-      verified_rust_run:
-        description: Run that passed Windows and Linux builds for the current tag
+        options: [macos-26, macos-15]
+        default: macos-26
+      reuse_win_run:
+        description: Verified run ID to reuse Windows x64 artifact from
         type: string
         required: false
-      package_checks_only:
-        description: Skip the live upgrade smoke test for this dispatch
-        type: boolean
-        default: false
+        default: ''
+      reuse_mac_run:
+        description: Verified run ID to reuse Mac arm64 artifact from
+        type: string
+        required: false
+        default: ''
+      reuse_linux_run:
+        description: Verified run ID to reuse Linux x64 artifact from
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: write
+  actions: read
 concurrency:
-  group: launcher-release-${{ github.ref }}
+  group: launcher-release-${{ inputs.source_ref || github.ref_name }}
   cancel-in-progress: false
 jobs:
   windows-check:
@@ -150,68 +154,12 @@ jobs:
       source_ref: ${{ inputs.source_ref || github.ref }}
     secrets: inherit
   rust-upgrade:
-    if: ${{ (startsWith(github.ref_name, 'a0.6.') || startsWith(inputs.source_ref, 'a0.6.')) && !endsWith(github.ref_name, '-rust-preview') && !endsWith(inputs.source_ref, '-rust-preview') && !inputs.reuse_verified_mac }}
+    if: ${{ (startsWith(github.ref_name, 'a0.6.') || startsWith(inputs.source_ref, 'a0.6.')) && !endsWith(github.ref_name, '-rust-preview') && !endsWith(inputs.source_ref, '-rust-preview') }}
     uses: ./.github/workflows/rust-upgrade-release.yml
     with:
       source_ref: ${{ inputs.source_ref || github.ref }}
-      mac_image: ${{ inputs.mac_image == 'macos-26' && 'macos-26' || 'macos-15' }}
-      package_checks_only: ${{ inputs.package_checks_only == true && inputs.source_ref == 'a0.6.0' }}
+      mac_image: ${{ inputs.mac_image == 'macos-15' && 'macos-15' || 'macos-26' }}
+      reuse_win_run: ${{ inputs.reuse_win_run || '' }}
+      reuse_mac_run: ${{ inputs.reuse_mac_run || '' }}
+      reuse_linux_run: ${{ inputs.reuse_linux_run || '' }}
     secrets: inherit
-  publish-verified-retry:
-    if: ${{ inputs.reuse_verified_mac && inputs.source_ref == 'a0.6.0' }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      SONAC_VERIFIED_RUN: ${{ inputs.verified_rust_run }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: a0.6.0
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Verify build provenance and Mac input equivalence
-        shell: bash
-        run: |
-          set -euo pipefail
-          mac_sha=6aec3db9c519164561614fb7ffdf769cafacde3c
-          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51049298164 --jq .head_sha)" = "$mac_sha"
-          [[ "$SONAC_VERIFIED_RUN" =~ ^[0-9]+$ ]]
-          verified_sha="$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$SONAC_VERIFIED_RUN --jq .head_sha)"
-          git fetch --no-tags origin "$verified_sha"
-          git diff --exit-code HEAD "$verified_sha" -- . ':(exclude).github/workflows'
-          test "$(gh api repos/$GITHUB_REPOSITORY/actions/jobs/157617033483 --jq .conclusion)" = success
-          for target in 'win-x64, msi)' 'linux-x64, deb)'; do
-            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SONAC_VERIFIED_RUN/jobs?filter=latest" --jq ".jobs[] | select(.name | endswith(\"$target\")) | .conclusion")" = success
-          done
-          git diff --exit-code "$mac_sha" HEAD -- . ':(exclude).github/workflows' ':(exclude).gitignore' ':(exclude)scripts/stage-rust-upgrade.mjs' ':(exclude)scripts/rust-upgrade-smoke.mjs' ':(exclude)tauri-preview/windows/legacy-upgrade.wxs'
-          before="$(mktemp -d)"
-          mkdir -p "$before/scripts" "$before/tauri-preview"
-          for file in package.json scripts/stage-rust-upgrade.mjs tauri-preview/tauri.upgrade.conf.json; do
-            git show "$mac_sha:$file" > "$before/$file"
-          done
-          (cd "$before" && node scripts/stage-rust-upgrade.mjs mac-arm64)
-          node scripts/stage-rust-upgrade.mjs mac-arm64
-          cmp "$before/tauri-preview/tauri.upgrade.build.json" tauri-preview/tauri.upgrade.build.json
-          cmp "$before/tauri-preview/resources/sonac-release.txt" tauri-preview/resources/sonac-release.txt
-      - name: Verify and publish the three installers
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          gh run download 51049298164 --name rust-upgrade-mac-arm64 --dir /tmp/dl-mac
-          gh run download "$SONAC_VERIFIED_RUN" --name rust-upgrade-win-x64 --dir /tmp/dl-win
-          gh run download "$SONAC_VERIFIED_RUN" --name rust-upgrade-linux-x64 --dir /tmp/dl-linux
-          cp /tmp/dl-mac/* /tmp/dl-win/* /tmp/dl-linux/* dist/
-          node scripts/rust-upgrade-release.mjs verify-all
-          gh release create a0.6.0 --verify-tag --latest --title 'a0.6.0 · Rust 전환' --notes-file docs/releases/a0.6.0.md \
-            dist/sonac_launcher-0.6.0-win-x64.msi \
-            dist/sonac_launcher-0.6.0-mac-arm64.dmg \
-            dist/sonac_launcher-0.6.0-linux-x64.deb \
-            dist/latest-win-x64.json \
-            dist/latest-mac-arm64.json \
-            dist/latest-linux-x64.json
