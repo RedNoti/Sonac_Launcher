@@ -39,6 +39,7 @@ $installed = Join-Path $env:LOCALAPPDATA "Programs\SonacLauncher\sonac launcher.
 if ($InstalledExecutable) { $installed = $InstalledExecutable }
 $ready = Join-Path $Work "helper-ready"
 try {
+  Set-Content -LiteralPath (Join-Path $Logs "helper-stage.log") -Value "script-started" -Encoding Ascii
   $parent = Get-Process -Id $ParentPid
   $null = $parent.Handle
   if (!(Test-Path -LiteralPath $Installer -PathType Leaf)) { throw "Downloaded MSI is missing." }
@@ -89,13 +90,18 @@ if ($status -ne "0") {
   } catch { [Console]::WriteLine($_.Exception.Message) }
 }"###;
 
+// DETACHED_PROCESS makes Windows ignore CREATE_NO_WINDOW. PowerShell needs
+// a usable console host even when its output is redirected and no window is shown.
+#[cfg(target_os = "windows")]
+pub const WINDOWS_CREATION_FLAGS: u32 = 0x08000200; // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
     use std::{os::windows::process::CommandExt, process::{Command, Stdio}, time::{Duration, Instant}};
 
     #[test]
-    fn windows_detached_helper_reaches_ready_with_unicode_paths() {
+    fn windows_hidden_helper_reaches_ready_with_unicode_paths() {
         let temporary = tempfile::tempdir().unwrap();
         let work = temporary.path().join("소낙 업데이트 files");
         let logs = temporary.path().join("소낙 로그 files");
@@ -111,7 +117,7 @@ mod tests {
             .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
             .arg(script).arg(std::process::id().to_string()).arg(installer).arg("0")
             .arg(&work).arg(&logs).arg("a0.6.4").arg(work.join("sonac launcher.exe"))
-            .creation_flags(0x08000208)
+            .creation_flags(WINDOWS_CREATION_FLAGS)
             .stdin(Stdio::null())
             .stdout(std::fs::File::create(logs.join("helper.log")).unwrap())
             .stderr(std::fs::File::create(logs.join("helper-error.log")).unwrap())

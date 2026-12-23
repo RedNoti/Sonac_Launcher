@@ -37,6 +37,14 @@ async fn get(url:Url,accept:&str)->Result<Response>{
     Err("업데이트 다운로드 경로가 너무 많습니다.".into())
 }
 async fn json_response(mut response:Response,limit:usize)->Result<Value>{let mut bytes=Vec::new();while let Some(chunk)=response.chunk().await.map_err(|_|"업데이트 응답이 끊겼습니다.")?{if bytes.len()+chunk.len()>limit{return Err("업데이트 응답이 너무 큽니다.".into());}bytes.extend_from_slice(&chunk);}serde_json::from_slice(&bytes).map_err(|_|"업데이트 목록을 읽을 수 없습니다.".into())}
+fn record_helper_launch(logs: &std::path::Path, message: &str) -> Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().create(true).append(true)
+        .open(logs.join("helper-launch.log")).map_err(|_| "업데이트 실행 로그를 만들 수 없습니다.")?;
+    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    writeln!(file, "{time} {message}").and_then(|_| file.sync_all())
+        .map_err(|_| "업데이트 실행 로그를 저장할 수 없습니다.".into())
+}
 async fn phase(app:&AppHandle,state:&NasState,value:Value){*state.updater.view.lock().await=value;server::publish(app).await;}
 async fn find_offer(current: &str, target: &str) -> Result<Option<(Value, String)>> {
     let records=json_response(get(Url::parse(&format!("https://api.github.com/repos/{REPO}/releases?per_page=100")).map_err(|_|"업데이트 주소를 확인하세요.")?,"application/vnd.github+json").await?,4*1024*1024).await?;
@@ -87,13 +95,41 @@ pub async fn update_install(app:AppHandle,state:State<'_,NasState>,confirmed:boo
     #[cfg(target_os="macos")]
     let mut helper={use std::os::unix::process::CommandExt;let bundle=executable.ancestors().find(|path|path.extension().is_some_and(|ext|ext=="app")).ok_or("응용 프로그램 폴더에 설치한 앱에서 업데이트하세요.")?;let script=work.join("install.sh");tokio::fs::write(&script,crate::update_scripts::MAC).await.map_err(|_|"업데이트 도우미를 저장할 수 없습니다.")?;let mut command=std::process::Command::new("/bin/sh");command.arg(script).arg(std::process::id().to_string()).arg(&ready.file).arg(bundle).arg("1").arg(&work).arg(&logs).process_group(0);command};
     #[cfg(target_os="windows")]
-    let mut helper={let script=work.join("install.ps1");tokio::fs::write(&script,crate::update_scripts::WINDOWS).await.map_err(|_|"업데이트 도우미를 저장할 수 없습니다.")?;use std::os::windows::process::CommandExt;let root=std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into());let mut command=std::process::Command::new(PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe"));command.args(["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-WindowStyle","Hidden","-File"]).arg(script).arg(std::process::id().to_string()).arg(&ready.file).arg("1").arg(&work).arg(&logs).arg(&tag).arg(&executable).creation_flags(0x08000208);command};
+    let mut helper={let script=work.join("install.ps1");tokio::fs::write(&script,crate::update_scripts::WINDOWS).await.map_err(|_|"업데이트 도우미를 저장할 수 없습니다.")?;use std::os::windows::process::CommandExt;let root=std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into());let mut command=std::process::Command::new(PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe"));command.args(["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-WindowStyle","Hidden","-File"]).arg(script).arg(std::process::id().to_string()).arg(&ready.file).arg("1").arg(&work).arg(&logs).arg(&tag).arg(&executable).creation_flags(crate::update_scripts::WINDOWS_CREATION_FLAGS);command};
     #[cfg(not(any(target_os="macos",target_os="windows")))]
     return Err("이 플랫폼은 설치 파일을 내려받아 설치하세요.".into());
     #[cfg(any(target_os="macos",target_os="windows"))]
     {
-        helper.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::from(std::fs::File::create(logs.join("helper.log")).map_err(|_|"업데이트 로그를 만들 수 없습니다.")?)).stderr(std::process::Stdio::from(std::fs::File::create(logs.join("helper-error.log")).map_err(|_|"업데이트 로그를 만들 수 없습니다.")?));let mut child=helper.spawn().map_err(|_|"업데이트 도우미를 시작할 수 없습니다.")?;let deadline=std::time::Instant::now()+Duration::from_secs(15);while !work.join("helper-ready").is_file(){if child.try_wait().map_err(|_|"업데이트 도우미를 확인할 수 없습니다.")?.is_some()||std::time::Instant::now()>=deadline{return Err("업데이트 도우미가 준비되지 않았습니다. 업데이트 로그를 확인하세요.".into());}tokio::time::sleep(Duration::from_millis(100)).await;}
-        if let Err(error)=server::prepare_update(&app,&state).await{let _=child.kill();return Err(error);}state.ai.cancel().await;state.media.clear();app.exit(0);Ok(Value::Null)
+        helper.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::from(std::fs::File::create(logs.join("helper.log")).map_err(|_|"업데이트 로그를 만들 수 없습니다.")?)).stderr(std::process::Stdio::from(std::fs::File::create(logs.join("helper-error.log")).map_err(|_|"업데이트 로그를 만들 수 없습니다.")?));record_helper_launch(&logs, &format!("starting helper; parent={}; work={}", std::process::id(), work.display()))?;
+        let mut child = helper.spawn().map_err(|error| {
+            let _ = record_helper_launch(&logs, &format!("spawn failed: {error}"));
+            format!("업데이트 도우미를 시작할 수 없습니다. ({error}) 로그 위치: {}", logs.display())
+        })?;
+        // If logging fails after launch, never leave a helper waiting to install.
+        if let Err(error) = record_helper_launch(&logs, &format!("spawned helper pid={}", child.id())) {
+            let _ = child.kill(); let _ = child.wait(); return Err(error);
+        }
+        let deadline=std::time::Instant::now()+Duration::from_secs(60);
+        while !work.join("helper-ready").is_file() {
+            let stopped = child.try_wait().map_err(|_| "업데이트 도우미를 확인할 수 없습니다.")?;
+            if stopped.is_some() || std::time::Instant::now() >= deadline {
+                // A slow helper must not install later after the UI has reported failure.
+                let reason = if let Some(status) = stopped {
+                    format!("업데이트 도우미가 준비 전에 종료됐습니다. (종료 코드: {})", status.code().map(|code| code.to_string()).unwrap_or_else(|| "알 수 없음".into()))
+                } else {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    "업데이트 도우미가 60초 안에 준비되지 않았습니다.".into()
+                };
+                let _ = record_helper_launch(&logs, &reason);
+                return Err(format!("{reason} 로그 위치: {}", logs.display()));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        if let Err(error) = record_helper_launch(&logs, "helper-ready received") {
+            let _ = child.kill(); let _ = child.wait(); return Err(error);
+        }
+        if let Err(error)=server::prepare_update(&app,&state).await{let _=child.kill();let _=child.wait();let _=record_helper_launch(&logs, "server preparation failed; helper stopped");return Err(error);}state.ai.cancel().await;state.media.clear();app.exit(0);Ok(Value::Null)
     }
 }
 pub(crate) fn schedule(app:AppHandle){tauri::async_runtime::spawn(async move{tokio::time::sleep(Duration::from_secs(5)).await;loop{let state=app.state::<NasState>();if let Ok(_guard)=state.updater.operation.try_lock(){if let Err(error)=refresh(&app,&state).await {phase(&app,&state,json!({"phase":"error","message":error})).await;}}tokio::time::sleep(Duration::from_secs(3600)).await;}});}

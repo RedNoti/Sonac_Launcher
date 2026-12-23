@@ -1580,7 +1580,7 @@ function apply(next, animate = true) {
   if ((!previous && !state.serverUpdaterAccount) || (previous?.connected && !state.connected)) {
     const profile = state.nasProfiles?.find(item => item.url === state.profile?.url && item.user === state.profile?.user);
     selectNas(profile);
-  } else if (!state.connected && previous?.nasProfiles !== state.nasProfiles) {
+  } else if (!state.connected && JSON.stringify(previous?.nasProfiles) !== JSON.stringify(state.nasProfiles)) {
     if (selectedNas) {
       const updated = state.nasProfiles?.find(item => item.id === selectedNas.id);
       if (updated) {
@@ -4836,8 +4836,20 @@ api.state().then(apply).catch(error => {
 // The Rust host keeps OS drop paths native and sends an expiring selection ID.
 // The same attachment/upload flows render their existing progress and errors.
 window.addEventListener('sonac-native-drop', event => {
-  const id = event.detail?.id;
-  if (typeof id !== 'string' || document.querySelector('dialog[open]')) return;
-  if (!$('ai-home').hidden) void attachAiFiles(id);
-  else if (browserMode === 'remote' && !$('browser').hidden && state.settings?.remoteWrites) uploadNasFiles(browserPath, id);
+  const { id, phase = 'drop', position } = event.detail || {};
+  clearNasDropTarget();
+  if (phase === 'leave' || document.querySelector('dialog[open]')) return;
+  const element = position ? document.elementFromPoint(position.x, position.y) : nasDropZone;
+  if (!element) return;
+  if (phase === 'drop' && typeof id === 'string' && !$('ai-home').hidden) {
+    if (aiDropZone.contains(element)) void attachAiFiles(id);
+    return;
+  }
+  if (!canDropOnNas() || !nasDropZone.contains(element)) return;
+  const target = nasDropDestination({ target: element }, true);
+  if (!target) return;
+  if (phase === 'over') {
+    nasDropTarget = target.element;
+    nasDropTarget.classList.add('file-drop-target');
+  } else if (phase === 'drop' && typeof id === 'string') uploadNasFiles(target.path, id);
 });
