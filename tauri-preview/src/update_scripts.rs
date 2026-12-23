@@ -88,3 +88,44 @@ if ($status -ne "0") {
     [void]$popup.Popup($message, 20, "SONAC Launcher", 48)
   } catch { [Console]::WriteLine($_.Exception.Message) }
 }"###;
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::*;
+    use std::{os::windows::process::CommandExt, process::{Command, Stdio}, time::{Duration, Instant}};
+
+    #[test]
+    fn windows_detached_helper_reaches_ready_with_unicode_paths() {
+        let temporary = tempfile::tempdir().unwrap();
+        let work = temporary.path().join("소낙 업데이트 files");
+        let logs = temporary.path().join("소낙 로그 files");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&logs).unwrap();
+        let script = work.join("install.ps1");
+        let installer = work.join("dummy installer.msi");
+        std::fs::write(&script, WINDOWS).unwrap();
+        std::fs::write(&installer, b"not executed: parent stays alive").unwrap();
+        let shell = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+        let mut child = Command::new(shell)
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
+            .arg(script).arg(std::process::id().to_string()).arg(installer).arg("0")
+            .arg(&work).arg(&logs).arg("a0.6.4").arg(work.join("sonac launcher.exe"))
+            .creation_flags(0x08000208)
+            .stdin(Stdio::null())
+            .stdout(std::fs::File::create(logs.join("helper.log")).unwrap())
+            .stderr(std::fs::File::create(logs.join("helper-error.log")).unwrap())
+            .spawn().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let success = loop {
+            if work.join("helper-ready").is_file() { break true; }
+            if child.try_wait().unwrap().is_some() || Instant::now() >= deadline { break false; }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(success, "helper failed before ready: stdout={} stderr={}",
+            std::fs::read_to_string(logs.join("helper.log")).unwrap_or_default(),
+            std::fs::read_to_string(logs.join("helper-error.log")).unwrap_or_default());
+    }
+}
