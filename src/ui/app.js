@@ -215,7 +215,7 @@ function drawConnectionForm() {
   if (showStatus) drawSigninServiceStatus();
   $('login-form').hidden = server || serverOnly;
   $('server-login').hidden = !server;
-  $('nas-edit').hidden = server || !selectedNas;
+  $('nas-actions').hidden = server || !selectedNas;
   $('server-login-submit').disabled = serverLoginPending || !!state?.serverRestoring ||
     updateRequested || !!state?.applyingUpdate;
   $('server-login-back').hidden = !!setupAccount;
@@ -295,6 +295,7 @@ function drawSigninLoading() {
   $('signin-sources').inert = busy;
   $('nas-profiles').inert = busy;
   $('nas-edit').disabled = busy;
+  $('nas-delete').disabled = busy;
   $('login-form').inert = busy;
   $('server-login').inert = busy;
   $('signin-loading').hidden = !busy;
@@ -1579,6 +1580,19 @@ function apply(next, animate = true) {
   if ((!previous && !state.serverUpdaterAccount) || (previous?.connected && !state.connected)) {
     const profile = state.nasProfiles?.find(item => item.url === state.profile?.url && item.user === state.profile?.user);
     selectNas(profile);
+  } else if (!state.connected && previous?.nasProfiles !== state.nasProfiles) {
+    if (selectedNas) {
+      const updated = state.nasProfiles?.find(item => item.id === selectedNas.id);
+      if (updated) {
+        selectedNas = updated;
+        drawNasProfiles();
+        drawConnectionForm();
+      } else {
+        selectNas(state.nasProfiles?.[0]);
+      }
+    } else {
+      drawNasProfiles();
+    }
   }
   for (const id of ['home-sync', 'sync-indicator', 'sync-now', 'edit-button']) {
     $(id).hidden = !state.connected;
@@ -2351,6 +2365,7 @@ document.body.dataset.windowChrome = api.nativeTitlebar ? "native" : "overlay";
 $('video-back').append(icon('back'));
 $('sync-now').append(icon('sync', '#cbd8ef'));
 $('nas-edit').append(icon('pencil', '#cbd8ef'));
+$('nas-delete').append(icon('trash', 'currentColor'));
 $('update-now').append(icon('downloads', '#4ade80'));
 $('edit-button').append(icon('pencil', '#cbd8ef'));
 $('account-button').append(icon('account', '#cbd8ef'));
@@ -4145,6 +4160,24 @@ $('nas-edit').addEventListener('click', () => {
   notice('login-error');
   selectNas(selectedNas, { mode: loginMode === 'edit' ? 'login' : 'edit', focus: true });
 });
+$('nas-delete').addEventListener('click', () => {
+  if (!selectedNas) return;
+  const label = selectedNas.name || new URL(selectedNas.url).host;
+  $('nas-delete-message').textContent = `${label} (${selectedNas.url}) 연결을 삭제할까요? 저장된 로그인 정보와 이 NAS의 동기화 설정이 제거되며, NAS에 저장된 실제 파일은 삭제되지 않습니다.`;
+  $('nas-delete-dialog').showModal();
+});
+$('nas-delete-confirm').addEventListener('click', busy($('nas-delete-confirm'), async () => {
+  if (!selectedNas) return;
+  const targetId = selectedNas.id;
+  const next = await api.removeNas(targetId);
+  $('nas-delete-dialog').close();
+  apply(next);
+  selectNas(next.nasProfiles?.[0], { focus: true });
+  toast('NAS 연결을 삭제했습니다.');
+}, error => {
+  $('nas-delete-dialog').close();
+  notice('login-error', error.message);
+}));
 
 $('pick-remote').addEventListener('click', () => openBrowser('picker', elements('settings-form').remote.value || '/'));
 $('pick-local').addEventListener('click', busy($('pick-local'), async () => {

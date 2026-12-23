@@ -4615,7 +4615,7 @@ dependencies = [
 
 [[package]]
 name = "sonac-tauri-preview"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "async-stream",
  "axum",

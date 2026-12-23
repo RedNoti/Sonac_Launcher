@@ -121,3 +121,20 @@ test('the embedded terminal uses the parent native IPC channel', async () => {
   assert.equal(home, true);
   assert.equal(document.body.dataset.windowChrome, 'native');
 });
+
+test('switchNas pauses auto login and removeNas invokes nas_remove_profile', async () => {
+  const calls = [];
+  const page = bridge(async (command, args) => {
+    calls.push([command, args]);
+    return { connected: false, nasProfiles: [] };
+  });
+  let latest;
+  page.api.onState(value => { latest = value; });
+  await page.api.switchNas();
+  assert.equal(calls[0][0], 'nas_logout');
+  assert.equal(calls[0][1].pauseAuto, true);
+  assert.equal(latest.connected, false);
+  await page.api.removeNas('nas-id-2');
+  assert.equal(calls[1][0], 'nas_remove_profile');
+  assert.equal(calls[1][1].id, 'nas-id-2');
+});

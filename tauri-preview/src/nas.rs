@@ -46,6 +46,7 @@ pub struct NasState {
     dropped: std::sync::Mutex<Option<drops::DropFiles>>,
     upload_retries: Mutex<std::collections::HashMap<String,transfers::UploadRetry>>,
     sync_running: AtomicBool,
+    auto_login_cancelled: AtomicBool,
     background_started: std::sync::OnceLock<std::time::Instant>,
     desktop: desktop::DesktopState,
     updater: updater::UpdateState,
@@ -75,6 +76,8 @@ pub struct LoginInput {
     otp: String,
     #[serde(default)]
     pin: String,
+    #[serde(default)]
+    edit_id: Option<String>,
     #[serde(default)]
     remember: bool,
 }
@@ -594,40 +597,144 @@ pub async fn nas_state(app: AppHandle, state: State<'_, NasState>) -> Result<Val
     Ok(value)
 }
 
-#[tauri::command]
-pub async fn nas_login(
-    app: AppHandle,
-    state: State<'_, NasState>,
+fn apply_profile_login(
+    updated: &mut Value,
+    edit_id: Option<&str>,
+    id: &str,
+    url: &str,
+    provider: &str,
+    name: &str,
+    user: &str,
+    pin: &str,
+    saved: bool,
+) -> Result<()> {
+    let profiles = updated["profiles"]
+        .as_array_mut()
+        .ok_or("NAS 설정 목록이 올바르지 않습니다.")?;
+    let entry = json!({
+        "id": id,
+        "name": name,
+        "url": url,
+        "user": user,
+        "provider": provider,
+        "pin": pin,
+        "saved": saved
+    });
+    if let Some(old_id) = edit_id {
+        let Some(index) = profiles.iter().position(|row| row["id"] == old_id) else {
+            return Err("수정할 NAS 연결을 찾을 수 없습니다.".into());
+        };
+        if old_id != id && profiles.iter().any(|row| row["id"] == id) {
+            return Err("같은 주소와 계정이 이미 등록되어 있습니다.".into());
+        }
+        profiles[index] = entry;
+        if old_id != id {
+            if !updated["workspaces"].is_object() {
+                updated["workspaces"] = json!({});
+            }
+            if let Some(workspaces) = updated["workspaces"].as_object_mut() {
+                if let Some(previous) = workspaces.remove(old_id) {
+                    let target_empty = workspaces.get(id).is_none_or(|value| value.is_null());
+                    if target_empty {
+                        workspaces.insert(id.to_owned(), previous);
+                    }
+                }
+            }
+        }
+    } else if let Some(profile) = profiles.iter_mut().find(|row| row["id"] == id) {
+        profile["name"] = json!(name);
+        profile["pin"] = json!(pin);
+        profile["saved"] = json!(saved);
+    } else if profiles.len() < 30 {
+        profiles.push(entry);
+    } else {
+        return Err("NAS 계정은 최대 30개까지 등록할 수 있습니다.".into());
+    }
+    updated["activeProfile"] = json!(id);
+    updated["autoLoginPaused"] = json!(false);
+    Ok(())
+}
+
+fn apply_profile_remove(updated: &mut Value, id: &str) -> Result<()> {
+    let profiles = updated["profiles"]
+        .as_array_mut()
+        .ok_or("NAS 설정 목록이 올바르지 않습니다.")?;
+    let before = profiles.len();
+    profiles.retain(|row| row["id"] != id);
+    if profiles.len() == before {
+        return Err("삭제할 NAS 연결을 찾을 수 없습니다.".into());
+    }
+    let next_active = profiles.first().and_then(|row| row["id"].as_str()).map(str::to_owned);
+    if let Some(workspaces) = updated["workspaces"].as_object_mut() {
+        workspaces.remove(id);
+    }
+    if updated["activeProfile"].as_str() == Some(id) {
+        updated["activeProfile"] = next_active.map(Value::from).unwrap_or(Value::Null);
+    }
+    Ok(())
+}
+
+async fn nas_login_inner(
+    app: &AppHandle,
+    state: &State<'_, NasState>,
     input: LoginInput,
+    is_auto: bool,
 ) -> Result<Value> {
-    let existing_settings = app_settings(&app, &state).await?;
+    if is_auto && state.auto_login_cancelled.load(Ordering::Acquire) {
+        return Err("자동 로그인이 취소됐습니다.".into());
+    }
+    let existing_settings = app_settings(app, state).await?;
     let mut current = state.current.lock().await;
+    if is_auto && state.auto_login_cancelled.load(Ordering::Acquire) {
+        return Err("자동 로그인이 취소됐습니다.".into());
+    }
     if current.is_some() {
         return Err("다른 NAS에 연결하기 전에 로그아웃하세요.".into());
     }
-    let url = if input.provider=="webdav"{dav::endpoint(&input.url)?.to_string()}else{endpoint(&input.url)?.origin().ascii_serialization()};
-    let id = settings::storage_profile_id(&input.provider,&url,input.user.trim());
-    if existing_settings["profiles"]
-        .as_array()
-        .is_some_and(|profiles| {
-            profiles.len() >= 30 && !profiles.iter().any(|profile| profile["id"] == id)
-        })
-    {
+    let url = if input.provider == "webdav" {
+        dav::endpoint(&input.url)?.to_string()
+    } else {
+        endpoint(&input.url)?.origin().ascii_serialization()
+    };
+    let id = settings::storage_profile_id(&input.provider, &url, input.user.trim());
+    let edit_id = input
+        .edit_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let profiles = existing_settings["profiles"].as_array();
+    if let Some(old_id) = edit_id.as_deref() {
+        if !profiles.is_some_and(|rows| rows.iter().any(|profile| profile["id"] == old_id)) {
+            return Err("수정할 NAS 연결을 찾을 수 없습니다.".into());
+        }
+        if old_id != id && profiles.is_some_and(|rows| rows.iter().any(|profile| profile["id"] == id)) {
+            return Err("같은 주소와 계정이 이미 등록되어 있습니다.".into());
+        }
+    } else if profiles.is_some_and(|rows| rows.len() >= 30 && !rows.iter().any(|profile| profile["id"] == id)) {
         return Err("NAS 계정은 최대 30개까지 등록할 수 있습니다.".into());
     }
-    let mut secret = if input.remember && input.password.is_empty() {
+    let can_reuse_saved = edit_id.as_deref().is_none_or(|old_id| old_id == id);
+    let mut secret = if input.remember && input.password.is_empty() && can_reuse_saved {
         let key = id.clone();
         tauri::async_runtime::spawn_blocking(move || credentials::read(&key))
             .await
             .map_err(|e| e.to_string())??
             .ok_or("저장된 비밀번호가 없습니다. 비밀번호를 다시 입력하세요.")?
     } else {
+        if input.password.is_empty() {
+            return Err("비밀번호를 입력하세요.".into());
+        }
         credentials::NasSecret {
             password: input.password.clone(),
             device_id: String::new(),
         }
     };
     let session = NasSession::login(&input, &secret).await?;
+    if is_auto && state.auto_login_cancelled.load(Ordering::Acquire) {
+        let _ = session.logout().await;
+        return Err("자동 로그인이 취소됐습니다.".into());
+    }
     if let Ok(capabilities) = admin::status(&session).await {
         if let Ok(mut cached) = session.admin.write() {
             *cached = capabilities;
@@ -651,26 +758,87 @@ pub async fn nas_login(
     };
     let mut data = state.settings.lock().await;
     let mut updated = data.as_ref().ok_or("설정을 불러오세요.")?.clone();
-    let profiles = updated["profiles"]
-        .as_array_mut()
-        .ok_or("NAS 설정 목록이 올바르지 않습니다.")?;
-    if let Some(profile) = profiles.iter_mut().find(|row| row["id"] == id) {
-        profile["name"] = json!(session.name);
-        profile["pin"]=json!(session.profile_pin);
-        profile["saved"] = json!(saved);
-    } else if profiles.len() < 30 {
-        profiles.push(json!({"id":id, "name":session.name, "url":url, "user":session.user, "provider":session.provider, "pin":session.profile_pin, "saved":saved}));
-    }
-    updated["activeProfile"]=json!(id);
-    updated["autoLoginPaused"]=json!(false);
-    if let Err(error) = settings::write(&app, &updated) {
+    if let Err(error) = apply_profile_login(
+        &mut updated,
+        edit_id.as_deref(),
+        &id,
+        &url,
+        &session.provider,
+        &session.name,
+        &session.user,
+        &session.profile_pin,
+        saved,
+    ) {
         let _ = session.logout().await;
         return Err(error);
+    }
+    if let Err(error) = settings::write(app, &updated) {
+        let _ = session.logout().await;
+        return Err(error);
+    }
+    if let Some(old_id) = edit_id.filter(|old_id| old_id != &id) {
+        let _ = tauri::async_runtime::spawn_blocking(move || credentials::remove(&old_id)).await;
+    }
+    if !saved {
+        let key = id.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || credentials::remove(&key)).await;
     }
     *data = Some(updated);
     *current = Some(Arc::new(session));
     drop(data);
     drop(current);
+    nas_state(app.clone(), state.clone()).await
+}
+
+pub(super) async fn nas_login_auto(
+    app: AppHandle,
+    state: State<'_, NasState>,
+    input: LoginInput,
+) -> Result<Value> {
+    if state.auto_login_cancelled.load(Ordering::Acquire) {
+        return Err("자동 로그인이 취소됐습니다.".into());
+    }
+    nas_login_inner(&app, &state, input, true).await
+}
+
+#[tauri::command]
+pub async fn nas_login(
+    app: AppHandle,
+    state: State<'_, NasState>,
+    input: LoginInput,
+) -> Result<Value> {
+    state.auto_login_cancelled.store(true, Ordering::Release);
+    nas_login_inner(&app, &state, input, false).await
+}
+
+#[tauri::command]
+pub async fn nas_remove_profile(
+    app: AppHandle,
+    state: State<'_, NasState>,
+    id: String,
+) -> Result<Value> {
+    state.auto_login_cancelled.store(true, Ordering::Release);
+    let _transfer = state
+        .transfers
+        .try_lock()
+        .map_err(|_| "진행 중인 파일 작업이 끝난 뒤 NAS를 삭제하세요.")?;
+    let current = state.current.lock().await;
+    if current.is_some() {
+        return Err("연결을 종료한 뒤 NAS를 삭제하세요.".into());
+    }
+    let mut data = state.settings.lock().await;
+    let mut updated = match &*data {
+        Some(existing) => existing.clone(),
+        None => settings::load(&app)?,
+    };
+    apply_profile_remove(&mut updated, id.trim())?;
+    settings::write(&app, &updated)?;
+    let key = id.trim().to_owned();
+    let _ = tauri::async_runtime::spawn_blocking(move || credentials::remove(&key)).await;
+    *data = Some(updated);
+    drop(data);
+    drop(current);
+    drop(_transfer);
     nas_state(app, state.clone()).await
 }
 
@@ -715,6 +883,7 @@ pub async fn nas_list(state: State<'_, NasState>, folder: String) -> Result<Vec<
 
 #[tauri::command]
 pub async fn nas_logout(app: AppHandle, state: State<'_, NasState>,pause_auto:Option<bool>) -> Result<Value> {
+    state.auto_login_cancelled.store(true, Ordering::Release);
     let _transfer = state
         .transfers
         .try_lock()
@@ -1091,5 +1260,50 @@ mod tests {
             session.logout().await.unwrap();
         });
         server.join().unwrap();
+    }
+
+    #[test]
+    fn profile_login_replaces_edited_profile_and_migrates_workspace() {
+        let mut data = json!({
+            "profiles": [
+                {"id": "first", "name": "소낙 클라우드", "url": "https://first.example.test", "user": "user", "provider": "synology", "pin": "", "saved": true},
+                {"id": "second", "name": "VUZA 그룹", "url": "https://old.example.test", "user": "user", "provider": "synology", "pin": "", "saved": true}
+            ],
+            "workspaces": {
+                "second": {"remote": "/Shared", "local": "/tmp/vuza"}
+            },
+            "activeProfile": "first"
+        });
+        apply_profile_login(&mut data, Some("second"), "second-new", "https://new.example.test", "synology", "VUZA 새 주소", "user", "", true).unwrap();
+        assert_eq!(data["profiles"].as_array().unwrap().len(), 2);
+        assert_eq!(data["profiles"][1]["id"], "second-new");
+        assert_eq!(data["profiles"][1]["url"], "https://new.example.test");
+        assert_eq!(data["profiles"][1]["name"], "VUZA 새 주소");
+        assert_eq!(data["activeProfile"], "second-new");
+        assert!(data["workspaces"].get("second").is_none());
+        assert_eq!(data["workspaces"]["second-new"]["remote"], "/Shared");
+        assert!(apply_profile_login(&mut data, Some("second-new"), "first", "https://first.example.test", "synology", "중복", "user", "", false).is_err());
+        assert!(apply_profile_login(&mut data, Some("missing"), "third", "https://third.example.test", "synology", "없음", "user", "", false).is_err());
+    }
+
+    #[test]
+    fn profile_remove_deletes_entry_workspace_and_updates_active_profile() {
+        let mut data = json!({
+            "profiles": [
+                {"id": "first", "name": "소낙 클라우드"},
+                {"id": "second", "name": "VUZA 그룹"}
+            ],
+            "workspaces": {"first": {"remote": "/A"}, "second": {"remote": "/B"}},
+            "activeProfile": "first"
+        });
+        apply_profile_remove(&mut data, "first").unwrap();
+        assert_eq!(data["profiles"].as_array().unwrap().len(), 1);
+        assert_eq!(data["profiles"][0]["id"], "second");
+        assert!(data["workspaces"].get("first").is_none());
+        assert_eq!(data["activeProfile"], "second");
+        assert!(apply_profile_remove(&mut data, "missing").is_err());
+        apply_profile_remove(&mut data, "second").unwrap();
+        assert!(data["profiles"].as_array().unwrap().is_empty());
+        assert!(data["activeProfile"].is_null());
     }
 }

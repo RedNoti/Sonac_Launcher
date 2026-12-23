@@ -59,7 +59,7 @@ pub(crate) fn schedule(app: AppHandle) {
         let _ = auth::firebase_restore(app.clone(), state.clone()).await;
         if state.current.lock().await.is_none() {
             if let Ok(data) = app_settings(&app, &state).await {
-                if data["autoLoginPaused"] != true {
+                if data["autoLoginPaused"] != true && !state.auto_login_cancelled.load(Ordering::Acquire) {
                     let profile = data["profiles"].as_array().and_then(|rows| rows.iter()
                         .find(|row| row["id"] == data["activeProfile"] && row["saved"] == true)).cloned();
                     if let Some(profile) = profile {
@@ -69,9 +69,11 @@ pub(crate) fn schedule(app: AppHandle) {
                             name: profile["name"].as_str().unwrap_or("NAS").into(),
                             user: profile["user"].as_str().unwrap_or_default().into(),
                             password: String::new(), otp: String::new(),
-                            pin: profile["pin"].as_str().unwrap_or_default().into(), remember: true,
+                            pin: profile["pin"].as_str().unwrap_or_default().into(),
+                            edit_id: None,
+                            remember: true,
                         };
-                        let _ = super::nas_login(app.clone(), state.clone(), input).await;
+                        let _ = super::nas_login_auto(app.clone(), state.clone(), input).await;
                     }
                 }
             }

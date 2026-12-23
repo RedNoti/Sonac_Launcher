@@ -106,7 +106,10 @@
     <section id="connection-card" class="login-card" aria-labelledby="login-title">
       <header class="signin-heading">
         <h2 id="login-title" tabindex="-1">Synology NAS 등록</h2>
-        <button type="button" id="nas-edit" class="account-button" aria-label="NAS 연결 수정" title="NAS 연결 수정" hidden></button>
+        <div id="nas-actions" class="signin-heading-actions" hidden>
+          <button type="button" id="nas-edit" class="account-button" aria-label="NAS 연결 수정" title="NAS 연결 수정"></button>
+          <button type="button" id="nas-delete" class="account-button danger" aria-label="NAS 연결 삭제" title="NAS 연결 삭제"></button>
+        </div>
       </header>
       <div class="signin-form-area">
         <form id="login-form" inert>
@@ -786,6 +789,16 @@
 
   <div id="file-toolbar-tip" class="file-toolbar-tip" role="tooltip" hidden></div>
   <div id="file-actions-menu" class="file-actions-menu" role="menu" aria-label="선택 항목 작업" hidden></div>
+
+  <dialog id="nas-delete-dialog" aria-labelledby="nas-delete-title">
+    <header class="dialog-header"><h2 id="nas-delete-title">NAS 연결 삭제</h2>
+      <button class="close" data-close="nas-delete-dialog" aria-label="닫기">×</button></header>
+    <p id="nas-delete-message" class="intro"></p>
+    <div class="dialog-actions">
+      <button type="button" data-close="nas-delete-dialog">취소</button>
+      <button type="button" id="nas-delete-confirm" class="danger">삭제</button>
+    </div>
+  </dialog>
 
   <dialog id="mkdir-dialog" aria-labelledby="mkdir-title">
     <header class="dialog-header"><h2 id="mkdir-title">새 폴더</h2>

@@ -998,6 +998,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .signin { position: relative; padding-top: 74px; }
 .signin-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .signin-heading h2 { overflow-wrap: anywhere; }
+.signin-heading-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 @media (min-width: 701px) {
   #signin {
     --signin-brand-gap: 36px;

@@ -132,6 +132,7 @@ pub fn run() {
             nas::layout::nas_open_link,
             nas::nas_login,
             nas::nas_logout,
+            nas::nas_remove_profile,
             nas::nas_list,
             nas::nas_remote_writes,
             nas::nas_preference,
