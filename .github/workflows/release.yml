@@ -28,6 +28,11 @@ on:
         type: string
         required: false
         default: ''
+      local_mac_sha256:
+        description: SHA-256 of locally built & verified Mac arm64 DMG in Draft Release (workflow_dispatch only)
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: write
   actions: read
@@ -162,4 +167,5 @@ jobs:
       reuse_win_run: ${{ inputs.reuse_win_run || '' }}
       reuse_mac_run: ${{ inputs.reuse_mac_run || '' }}
       reuse_linux_run: ${{ inputs.reuse_linux_run || '' }}
+      local_mac_sha256: ${{ github.event_name == 'workflow_dispatch' && inputs.local_mac_sha256 || '' }}
     secrets: inherit

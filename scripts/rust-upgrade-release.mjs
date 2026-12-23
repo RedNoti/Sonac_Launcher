@@ -6,7 +6,7 @@ import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto
 import { execFileSync as exec } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
-const { manifestBytes, readManifest, sha256, installerName, parseTag } = require('../src/updates/update-manifest');
+const { manifestBytes, readManifest, sha256, installerName, parseTag } = require(path.resolve('src/updates/update-manifest'));
 
 const pkg = JSON.parse(await fs.readFile('package.json', 'utf8'));
 const publicKey = createPublicKey(await fs.readFile('.github/update-public-key.pem'));
@@ -117,17 +117,8 @@ function releaseAssetPaths() {
   return result;
 }
 
-const [mode, target, extra] = process.argv.slice(2);
-
-if (mode === 'verify-key') {
-  key();
-  console.log('Existing signing key matches the published public key.');
-} else if (mode === 'verify-common') {
-  const { tag, expectedTitle } = await verifyMetadata();
-  if (process.env.SONAC_UPDATE_KEY) key();
-  console.log(`Verified common metadata for ${tag} ("${expectedTitle}")${process.env.SONAC_UPDATE_KEY ? ' and signing key' : ''}.`);
-} else if (mode === 'prepare') {
-  const privateKey = key();
+async function prepareBundle(target, { signManifest }) {
+  const privateKey = signManifest ? key() : null;
   const { expectedTitle } = await verifyMetadata();
   const buildCfgRaw = await fs.readFile('tauri-preview/tauri.upgrade.build.json', 'utf8');
   const config = {
@@ -210,14 +201,19 @@ if (mode === 'verify-key') {
   await fs.copyFile(source, destination);
   const size = (await fs.stat(destination)).size;
   const installerHash = await sha256(destination);
-  const record = { version: pkg.releaseVersion, target, filename, size, sha256: installerHash, channel: 'a' };
-  record.signature = sign(null, manifestBytes(record), privateKey).toString('base64');
-  readManifest(record, target, publicKey);
-  const manifestPath = path.join('dist', `latest-${target}.json`);
-  await fs.writeFile(manifestPath, JSON.stringify(record, null, 2) + '\n');
+  let manifestSha = null;
+  if (privateKey) {
+    const record = { version: pkg.releaseVersion, target, filename, size, sha256: installerHash, channel: 'a' };
+    record.signature = sign(null, manifestBytes(record), privateKey).toString('base64');
+    readManifest(record, target, publicKey);
+    const manifestPath = path.join('dist', `latest-${target}.json`);
+    await fs.writeFile(manifestPath, JSON.stringify(record, null, 2) + '\n');
+    manifestSha = await sha256(manifestPath);
+  }
   const provenance = {
     sourceSha: gitHead(),
     target,
+    buildHost: signManifest ? 'github-actions' : `local-${target}`,
     version: pkg.version,
     releaseVersion: pkg.releaseVersion,
     channel: 'a',
@@ -227,24 +223,97 @@ if (mode === 'verify-key') {
     installerFilename: filename,
     installerSize: size,
     installerSha256: installerHash,
-    manifestSha256: await sha256(manifestPath),
+    manifestSha256: manifestSha,
     smokeVerified: false
   };
   await fs.writeFile(path.join('dist', `provenance-${target}.json`), JSON.stringify(provenance, null, 2) + '\n');
-  console.log(`Verified ${target}: ${pkg.version}, installer identity, architecture, existing-key signature, SHA-256`);
+  console.log(`Verified ${target}: ${pkg.version}, installer identity, architecture, ${privateKey ? 'existing-key signature, ' : 'unsigned (local), '}SHA-256=${installerHash}`);
+}
+
+const [mode, target, extra] = process.argv.slice(2);
+
+if (mode === 'verify-key') {
+  key();
+  console.log('Existing signing key matches the published public key.');
+} else if (mode === 'verify-common') {
+  const { tag, expectedTitle } = await verifyMetadata();
+  if (process.env.SONAC_UPDATE_KEY) key();
+  console.log(`Verified common metadata for ${tag} ("${expectedTitle}")${process.env.SONAC_UPDATE_KEY ? ' and signing key' : ''}.`);
+} else if (mode === 'prepare') {
+  await prepareBundle(target, { signManifest: true });
+} else if (mode === 'prepare-unsigned') {
+  await prepareBundle(target, { signManifest: false });
 } else if (mode === 'mark-verified') {
   if (!EXTENSIONS[target]) throw Error('Unsupported target.');
   const provPath = path.join('dist', `provenance-${target}.json`);
   const provenance = JSON.parse(await fs.readFile(provPath, 'utf8'));
   const installerPath = path.join('dist', provenance.installerFilename);
-  const manifestPath = path.join('dist', `latest-${target}.json`);
-  if (await sha256(installerPath) !== provenance.installerSha256 ||
-      await sha256(manifestPath) !== provenance.manifestSha256) {
-    throw Error(`Artifact bytes changed during smoke verification for ${target}.`);
+  if (await sha256(installerPath) !== provenance.installerSha256) {
+    throw Error(`Installer bytes changed during smoke verification for ${target}.`);
+  }
+  if (provenance.manifestSha256 !== null) {
+    const manifestPath = path.join('dist', `latest-${target}.json`);
+    if (await sha256(manifestPath) !== provenance.manifestSha256) {
+      throw Error(`Manifest bytes changed during smoke verification for ${target}.`);
+    }
   }
   provenance.smokeVerified = true;
   await fs.writeFile(provPath, JSON.stringify(provenance, null, 2) + '\n');
   console.log(`Recorded OS install/upgrade verification for ${target}.`);
+} else if (mode === 'verify-local-mac') {
+  if (process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch') {
+    throw Error('Local Mac artifact signing is restricted to manual workflow_dispatch.');
+  }
+  const expectedSha = String(target || '').trim().toLowerCase();
+  if (!/^[\da-f]{64}$/u.test(expectedSha)) {
+    throw Error(`Invalid local_mac_sha256 checksum: ${expectedSha}`);
+  }
+  const privateKey = key();
+  const { tag, expectedTitle } = await verifyMetadata();
+  const headSha = verifyTagMatchesHead(tag);
+  const releaseMeta = JSON.parse(exec('gh', ['release', 'view', tag, '--json', 'isDraft,assets'], { encoding: 'utf8' }));
+  if (releaseMeta.isDraft !== true) {
+    throw Error(`Refusing to sign local Mac artifact unless ${tag} is an authenticated Draft Release.`);
+  }
+  const expectedFilename = installerName(pkg.releaseVersion, 'mac-arm64');
+  const assetNames = new Set((releaseMeta.assets || []).map(asset => asset.name));
+  if (!assetNames.has(expectedFilename) || !assetNames.has('provenance-mac-arm64.json')) {
+    throw Error(`Draft Release ${tag} must contain both ${expectedFilename} and provenance-mac-arm64.json.`);
+  }
+  await fs.mkdir('dist', { recursive: true });
+  exec('gh', ['release', 'download', tag, '--pattern', expectedFilename, '--pattern', 'provenance-mac-arm64.json', '--dir', 'dist', '--clobber'], { stdio: 'inherit', timeout: 180000 });
+  const dmgPath = path.join('dist', expectedFilename);
+  const provPath = path.join('dist', 'provenance-mac-arm64.json');
+  const actualSha = await sha256(dmgPath);
+  const actualSize = (await fs.stat(dmgPath)).size;
+  if (actualSha !== expectedSha) {
+    throw Error(`Downloaded Draft DMG SHA-256 (${actualSha}) does not match expected local_mac_sha256 (${expectedSha}).`);
+  }
+  const provenance = JSON.parse(await fs.readFile(provPath, 'utf8'));
+  const expectedCfgHash = await stagedConfigHash('mac-arm64');
+  if (provenance.sourceSha !== headSha ||
+      provenance.target !== 'mac-arm64' ||
+      provenance.buildHost !== 'local-mac-arm64' ||
+      provenance.version !== pkg.version ||
+      provenance.releaseVersion !== pkg.releaseVersion ||
+      provenance.channel !== 'a' ||
+      provenance.identifier !== 'kr.sonac.launcher' ||
+      provenance.windowTitle !== expectedTitle ||
+      provenance.configSha256 !== expectedCfgHash ||
+      provenance.installerFilename !== expectedFilename ||
+      provenance.installerSize !== actualSize ||
+      provenance.installerSha256 !== expectedSha ||
+      provenance.smokeVerified !== true) {
+    throw Error(`Local Mac provenance verification failed: ${JSON.stringify(provenance)}`);
+  }
+  const record = { version: pkg.releaseVersion, target: 'mac-arm64', filename: expectedFilename, size: actualSize, sha256: actualSha, channel: 'a' };
+  record.signature = sign(null, manifestBytes(record), privateKey).toString('base64');
+  readManifest(record, 'mac-arm64', publicKey);
+  const manifestPath = path.join('dist', 'latest-mac-arm64.json');
+  await fs.writeFile(manifestPath, JSON.stringify(record, null, 2) + '\n');
+  provenance.manifestSha256 = await sha256(manifestPath);
+  await fs.writeFile(provPath, JSON.stringify(provenance, null, 2) + '\n');
+  console.log(`Verified local Mac DMG against expected SHA-256 and signed latest-mac-arm64.json on Actions.`);
 } else if (mode === 'verify-reuse') {
   if (!EXTENSIONS[target]) throw Error('Unsupported target.');
   const runId = String(extra || '').trim();
@@ -326,6 +395,11 @@ if (mode === 'verify-key') {
     if (String(error.message || '').includes('already exists')) throw error;
   }
   if (existsAsDraft) {
+    try {
+      exec('gh', ['release', 'delete-asset', tag, 'provenance-mac-arm64.json', '--yes'], { stdio: 'pipe' });
+    } catch {
+      // Ignore when Draft Release had no temporary provenance asset.
+    }
     exec('gh', ['release', 'upload', tag, ...assets, '--clobber'], { stdio: 'inherit' });
     exec('gh', ['release', 'edit', tag, '--draft=false', '--prerelease=false', '--latest', '--title', tag, '--notes-file', notesPath], { stdio: 'inherit' });
   } else {
@@ -380,5 +454,5 @@ if (mode === 'verify-key') {
   }
   console.log(summary);
 } else {
-  throw Error('Expected verify-key, verify-common, prepare TARGET, mark-verified TARGET, verify-reuse TARGET RUN_ID, verify-all, publish-release, or verify-published.');
+  throw Error('Expected verify-key, verify-common, prepare TARGET, prepare-unsigned TARGET, mark-verified TARGET, verify-local-mac SHA256, verify-reuse TARGET RUN_ID, verify-all, publish-release, or verify-published.');
 }

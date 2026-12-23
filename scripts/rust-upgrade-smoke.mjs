@@ -5,12 +5,20 @@ import {spawn,execFileSync as exec} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
 const require=createRequire(import.meta.url);
-const {version,releaseVersion}=require('../package.json');
-const {parseTag,compareVersions}=require('../src/updates/update-manifest');
+const {version,releaseVersion}=require(path.resolve('package.json'));
+const {parseTag,compareVersions}=require(path.resolve('src/updates/update-manifest'));
 const tag='a'+releaseVersion;
 const repository=process.env.GITHUB_REPOSITORY||'RedNoti/Sonac_Launcher';
+const isolatedHome=process.env.SONAC_ISOLATED_HOME==='1';
+async function fetchJson(url){
+  const res=await fetch(url,{headers:{Accept:'application/vnd.github+json','User-Agent':'sonac-upgrade-smoke'}});
+  if(!res.ok)throw Error(`HTTP ${res.status} fetching ${url}`);
+  return res.json();
+}
 const baseline=(process.env.SONAC_UPGRADE_BASELINE||
-  exec('gh',['api',`repos/${repository}/releases/latest`,'--jq','.tag_name'],{encoding:'utf8',timeout:30000}).trim());
+  (process.env.GH_TOKEN||process.env.CI
+    ? exec('gh',['api',`repos/${repository}/releases/latest`,'--jq','.tag_name'],{encoding:'utf8',timeout:30000}).trim()
+    : (await fetchJson(`https://api.github.com/repos/${repository}/releases/latest`)).tag_name));
 const parsedBaseline=parseTag(baseline);
 if(!parsedBaseline||compareVersions(parsedBaseline.version,releaseVersion)>=0){
   throw Error(`Unsupported upgrade test baseline ${baseline} for ${tag}.`);
@@ -26,12 +34,27 @@ const root=await fs.mkdtemp(path.join(os.tmpdir(),'sonac-upgrade-test-'));
 const old=path.join(root,'old');await fs.mkdir(old);
 const suffix=process.platform==='win32'?'win-x64.msi':'mac-arm64.dmg';
 console.log('Downloading the published '+baseline+' installer.');
-exec('gh',['release','download',baseline,'--repo','RedNoti/Sonac_Launcher','--pattern','*'+suffix,'--dir',old],{stdio:'inherit',timeout:120000});
+if(process.env.GH_TOKEN||process.env.CI){
+  exec('gh',['release','download',baseline,'--repo',repository,'--pattern','*'+suffix,'--dir',old],{stdio:'inherit',timeout:120000});
+}else{
+  const rel=await fetchJson(`https://api.github.com/repos/${repository}/releases/tags/${baseline}`);
+  const asset=(rel.assets||[]).find(a=>a.name.endsWith(suffix));
+  if(!asset)throw Error(`Baseline asset *${suffix} not found in ${baseline}`);
+  const res=await fetch(asset.browser_download_url,{headers:{'User-Agent':'sonac-upgrade-smoke'}});
+  if(!res.ok)throw Error(`HTTP ${res.status} downloading ${asset.name}`);
+  await fs.writeFile(path.join(old,asset.name),Buffer.from(await res.arrayBuffer()));
+}
 const previous=path.join(old,(await fs.readdir(old)).find(name=>name.endsWith(suffix)));
 const incoming=path.resolve('dist','sonac_launcher-'+releaseVersion+'-'+suffix);
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH|PRIVATE_KEY/iu.test(key)));
+let testHome=os.homedir();
+if(isolatedHome){
+  testHome=path.join(root,'home');
+  await fs.mkdir(testHome,{recursive:true});
+  env.HOME=testHome;
+}
 const smoke=path.join(root,'restarted.json');env.SONAC_UPGRADE_SMOKE_OUTPUT=smoke;
-const legacyDirectory=process.platform==='win32'?path.join(process.env.APPDATA,'sonac launcher'):path.join(os.homedir(),'Library/Application Support/sonac launcher');
+const legacyDirectory=process.platform==='win32'?path.join(process.env.APPDATA,'sonac launcher'):path.join(testHome,'Library/Application Support/sonac launcher');
 const legacyFile=path.join(legacyDirectory,'settings.json');
 const profile={provider:'synology',url:'https://nas.example.test',user:'fixture'};
 const account=createHash('sha256').update(JSON.stringify(profile)).digest('hex');

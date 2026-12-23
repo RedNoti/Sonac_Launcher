@@ -20,6 +20,10 @@ on:
         type: string
         required: false
         default: ''
+      local_mac_sha256:
+        type: string
+        required: false
+        default: ''
   workflow_dispatch:
     inputs:
       source_ref:
@@ -43,6 +47,11 @@ on:
         default: ''
       reuse_linux_run:
         description: Verified run ID to reuse Linux x64 artifact from
+        type: string
+        required: false
+        default: ''
+      local_mac_sha256:
+        description: SHA-256 of locally built & verified Mac arm64 DMG in Draft Release (workflow_dispatch only)
         type: string
         required: false
         default: ''
@@ -117,7 +126,7 @@ jobs:
 
   build-mac:
     needs: common-check
-    if: ${{ inputs.reuse_mac_run == '' }}
+    if: ${{ inputs.reuse_mac_run == '' && inputs.local_mac_sha256 == '' }}
     runs-on: ${{ inputs.mac_image == 'macos-15' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 45
     steps:
@@ -221,7 +230,7 @@ jobs:
       !cancelled() &&
       needs.common-check.result == 'success' &&
       (needs.build-win.result == 'success' || (needs.build-win.result == 'skipped' && inputs.reuse_win_run != '')) &&
-      (needs.build-mac.result == 'success' || (needs.build-mac.result == 'skipped' && inputs.reuse_mac_run != '')) &&
+      (needs.build-mac.result == 'success' || (needs.build-mac.result == 'skipped' && (inputs.reuse_mac_run != '' || inputs.local_mac_sha256 != ''))) &&
       (needs.build-linux.result == 'success' || (needs.build-linux.result == 'skipped' && inputs.reuse_linux_run != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -233,6 +242,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Load trusted release helper when dispatching from workflow branch
+        if: ${{ inputs.local_mac_sha256 != '' && github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            git fetch --no-tags origin "$GITHUB_SHA"
+            git diff --exit-code HEAD "$GITHUB_SHA" -- . ':(exclude).github/workflows' ':(exclude)scripts/rust-upgrade-release.mjs' ':(exclude)scripts/rust-upgrade-smoke.mjs' ':(exclude)scripts/local-mac-release.mjs'
+            git show "$GITHUB_SHA:scripts/rust-upgrade-release.mjs" > scripts/rust-upgrade-release.mjs
+          fi
       - uses: actions/download-artifact@v4
         if: ${{ inputs.reuse_win_run == '' }}
         with:
@@ -244,15 +263,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/rust-upgrade-release.mjs verify-reuse win-x64 "${{ inputs.reuse_win_run }}"
       - uses: actions/download-artifact@v4
-        if: ${{ inputs.reuse_mac_run == '' }}
+        if: ${{ inputs.reuse_mac_run == '' && inputs.local_mac_sha256 == '' }}
         with:
           name: rust-upgrade-mac-arm64
           path: dist
       - name: Reuse verified Mac artifact
-        if: ${{ inputs.reuse_mac_run != '' }}
+        if: ${{ inputs.reuse_mac_run != '' && inputs.local_mac_sha256 == '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/rust-upgrade-release.mjs verify-reuse mac-arm64 "${{ inputs.reuse_mac_run }}"
+      - name: Verify and sign local Mac DMG from Draft Release
+        if: ${{ inputs.local_mac_sha256 != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SONAC_UPDATE_KEY: ${{ secrets.SONAC_UPDATE_KEY }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+        run: node scripts/rust-upgrade-release.mjs verify-local-mac "${{ inputs.local_mac_sha256 }}"
       - uses: actions/download-artifact@v4
         if: ${{ inputs.reuse_linux_run == '' }}
         with:
