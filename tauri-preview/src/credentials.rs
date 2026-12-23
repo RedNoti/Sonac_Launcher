@@ -6,6 +6,9 @@ use tauri::AppHandle;
 
 type Result<T> = std::result::Result<T, String>;
 
+#[cfg(any(target_os = "windows", test))]
+mod windows;
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NasSecret {
@@ -181,9 +184,10 @@ fn account_entry(id: &str) -> Result<keyring::Entry> {
         .map_err(|_| "운영체제 보안 저장소를 열 수 없습니다.".into())
 }
 pub fn account_read(id: &str) -> Result<Option<String>> {
+    #[cfg(target_os = "windows")]
+    { return windows::read(id); }
     #[cfg(any(
         target_os = "macos",
-        target_os = "windows",
         target_os = "ios",
         target_os = "linux"
     ))]
@@ -195,8 +199,8 @@ pub fn account_read(id: &str) -> Result<Option<String>> {
         }
     }
     #[cfg(not(any(
-        target_os = "macos",
         target_os = "windows",
+        target_os = "macos",
         target_os = "ios",
         target_os = "linux"
     )))]
@@ -209,9 +213,10 @@ pub fn account_store(id: &str, value: &str) -> Result<()> {
     if value.is_empty() || value.len() > 65536 {
         return Err("계정 정보를 확인하세요.".into());
     }
+    #[cfg(target_os = "windows")]
+    { return windows::store(id, value); }
     #[cfg(any(
         target_os = "macos",
-        target_os = "windows",
         target_os = "ios",
         target_os = "linux"
     ))]
@@ -221,8 +226,8 @@ pub fn account_store(id: &str, value: &str) -> Result<()> {
             .map_err(|_| "운영체제 보안 저장소에 계정을 저장할 수 없습니다.".into())
     }
     #[cfg(not(any(
-        target_os = "macos",
         target_os = "windows",
+        target_os = "macos",
         target_os = "ios",
         target_os = "linux"
     )))]
@@ -232,9 +237,10 @@ pub fn account_store(id: &str, value: &str) -> Result<()> {
     }
 }
 pub fn account_remove(id: &str) -> Result<()> {
+    #[cfg(target_os = "windows")]
+    { return windows::remove(id); }
     #[cfg(any(
         target_os = "macos",
-        target_os = "windows",
         target_os = "ios",
         target_os = "linux"
     ))]
@@ -245,8 +251,8 @@ pub fn account_remove(id: &str) -> Result<()> {
         }
     }
     #[cfg(not(any(
-        target_os = "macos",
         target_os = "windows",
+        target_os = "macos",
         target_os = "ios",
         target_os = "linux"
     )))]

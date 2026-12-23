@@ -8,7 +8,12 @@ pub struct AuthState { pub(super) current:Mutex<Option<Session>> }
 #[derive(Clone,Deserialize,Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct Session {
-    pub uid:String,pub email:String,pub id_token:String,pub refresh_token:String,pub expires_at:u64,
+    pub uid:String,pub email:String,
+    #[serde(default, skip_serializing)]
+    pub id_token:String,
+    pub refresh_token:String,
+    #[serde(default, skip_serializing)]
+    pub expires_at:u64,
     #[serde(default)] pub credential_id:String,
     #[serde(default)]pub project_id:String,
 }
@@ -93,4 +98,35 @@ pub async fn firebase_logout(app:AppHandle,state:State<'_,NasState>,forget:bool)
     *state.auth.current.lock().await=None;
     if forget{let mut data=app_settings(&app,&state).await?;let old=data["firebaseAccount"]["credentialId"].as_str().map(str::to_owned);data.as_object_mut().unwrap().remove("firebaseAccount");settings::write(&app,&data)?;*state.settings.lock().await=Some(data);if let Some(old)=old{credentials::account_remove(&old)?;}}
     super::nas_state(app,state).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remembered_credentials_keep_refresh_token_without_persisting_id_token() {
+        let session = Session {
+            uid: "fixture-user".into(), email: "fixture@example.test".into(),
+            id_token: "id-token-fixture".repeat(300),
+            refresh_token: "refresh-token-fixture".repeat(25),
+            expires_at: 123456789,
+            credential_id: "firebase:fixture".into(), project_id: "fixture-project".into(),
+        };
+        let encoded = serde_json::to_string(&session).unwrap();
+        let record: Value = serde_json::from_str(&encoded).unwrap();
+        assert!(record.get("idToken").is_none());
+        assert!(record.get("expiresAt").is_none());
+        assert_eq!(record["refreshToken"], session.refresh_token);
+        let restored: Session = serde_json::from_str(&encoded).unwrap();
+        assert!(restored.id_token.is_empty());
+        assert_eq!(restored.expires_at, 0);
+        assert_eq!(restored.refresh_token, session.refresh_token);
+
+        let mut legacy = record;
+        legacy["idToken"] = json!("legacy-id-token");
+        legacy["expiresAt"] = json!(1000);
+        let restored: Session = serde_json::from_value(legacy).unwrap();
+        assert_eq!(restored.id_token, "legacy-id-token");
+    }
 }
