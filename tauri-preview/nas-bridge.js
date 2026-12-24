@@ -116,6 +116,8 @@
     mailAdd: (ticket, editingId) => mail('add', { ticket, editingId }),
     mailSync: (id, folder = 'INBOX') => mail('sync', { id, folder }),
     mailRead: (id, messageId) => mail('read', { id, messageId }),
+    mailReviewLink: url => mail('reviewLink', { url }),
+    mailOpenLink: (url, confirmed = false) => mail('openLink', { url, confirmed }),
     mailAction: (id, ids, action) => mail('messageAction', { id, ids, action }),
     mailSend: (id, message) => mail('send', { id, message }),
     mailRemove: id => mail('remove', { id }),

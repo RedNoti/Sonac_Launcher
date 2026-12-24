@@ -25,13 +25,13 @@ fn load(context:&Context,app:&AppHandle)->Result<Value>{
 fn save(context:&Context,data:&Value)->Result<()>{
     use std::io::Write;let folder=context.file.parent().ok_or("메일 저장 폴더를 확인하세요.")?;std::fs::create_dir_all(folder).map_err(|_|"메일 저장 폴더를 만들 수 없습니다.")?;
     #[cfg(unix)]{use std::os::unix::fs::PermissionsExt;std::fs::set_permissions(folder,std::fs::Permissions::from_mode(0o700)).map_err(|_|"메일 폴더 권한을 설정할 수 없습니다.")?;}
-    let mut file=tempfile::NamedTempFile::new_in(folder).map_err(|_|"메일 캐시를 저장할 수 없습니다.")?;serde_json::to_writer(&mut file,data).map_err(|_|"메일 캐시를 저장할 수 없습니다.")?;file.flush().and_then(|_|file.as_file().sync_all()).map_err(|_|"메일 캐시를 저장할 수 없습니다.")?;file.persist(&context.file).map_err(|_|"메일 캐시 저장을 마칠 수 없습니다.")?;Ok(())
+    let mut file=tempfile::NamedTempFile::new_in(folder).map_err(|_|"메일 캐시를 저장할 수 없습니다.")?;serde_json::to_writer(&mut file,data).map_err(|_|"메일 캐시를 저장할 수 없습니다.")?;file.flush().and_then(|_|file.as_file().sync_all()).map_err(|_|"메일 캐시를 저장할 수 없습니다.")?;if file.as_file().metadata().map_err(|_|"메일 캐시 크기를 확인할 수 없습니다.")?.len()>64*1024*1024{return Err("메일 캐시가 저장 한도(64 MiB)를 초과해 기존 메일을 보존했습니다.".into());}file.persist(&context.file).map_err(|_|"메일 캐시 저장을 마칠 수 없습니다.")?;Ok(())
 }
 fn account_index(data:&Value,id:&str)->Result<usize>{data["accounts"].as_array().and_then(|rows|rows.iter().position(|row|row["id"]==id)).ok_or("메일 계정을 다시 선택하세요.".into())}
 fn view(data:&Value,id:Option<&str>)->Value{
     let accounts=data["accounts"].as_array().cloned().unwrap_or_default();let selected=id.and_then(|id|accounts.iter().find(|row|row["id"]==id)).or_else(||accounts.first());
     let public=accounts.iter().map(|account|{let mut value=account.clone();let messages=value.as_object_mut().unwrap().remove("messages").unwrap_or(json!([]));value.as_object_mut().unwrap().remove("credentialId");value.as_object_mut().unwrap().remove("password");value.as_object_mut().unwrap().remove("secret");value["loggedOut"]=json!(!account["credentialId"].is_string());value["count"]=json!(messages.as_array().map_or(0,|rows|rows.iter().filter(|row|row["read"]!=true&&row["bucket"].is_null()&&row["folder"]=="INBOX").count()));value}).collect::<Vec<_>>();
-    let messages=selected.and_then(|row|row["messages"].as_array()).map(|rows|rows.iter().map(|row|{let mut value=row.clone();value.as_object_mut().unwrap().remove("text");value["cachedBody"]=json!(row["text"].is_string());value["snippet"]=json!(row["text"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect::<String>());value}).collect::<Vec<_>>()).unwrap_or_default();
+    let messages=selected.and_then(|row|row["messages"].as_array()).map(|rows|rows.iter().map(|row|{let mut value=row.clone();value.as_object_mut().unwrap().remove("text");value.as_object_mut().unwrap().remove("content");value["cachedBody"]=json!(row["text"].is_string());value["snippet"]=json!(row["text"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect::<String>());value}).collect::<Vec<_>>()).unwrap_or_default();
     json!({"accounts":public,"selected":selected.map(|row|row["id"].clone()),"folders":selected.map(|row|row["folders"].clone()).unwrap_or(json!([])),"messages":messages})
 }
 fn config(account:&Value)->Result<transport::Config>{let id=account["credentialId"].as_str().ok_or("메일 계정에 다시 로그인하세요.")?;let password=credentials::account_read(id)?.ok_or("메일 계정에 다시 로그인하세요.")?;let mut input=account.clone();input["password"]=json!(password);transport::config(&input)}
@@ -51,6 +51,14 @@ async fn prepare(state:&NasState,context:&Context,account:&str,mut file:Attachme
 pub async fn mail_action(app:AppHandle,state:State<'_,NasState>,action:String,input:Value,updates:Channel<Value>)->Result<Value>{
     let _guard=state.mail.operation.lock().await;let context=context(&app,&state).await?;let mut data=load(&context,&app)?;let id=input["id"].as_str();
     match action.as_str(){
+        "reviewLink"|"openLink"=>{
+            let review=super::mail_content::review_link(input["url"].as_str().unwrap_or_default())?;
+            if action=="reviewLink"{return Ok(review);}
+            if review["known"]!=true && input["confirmed"]!=true{return Err("접속 주소를 확인한 뒤 접속하기를 눌러 주세요.".into());}
+            use tauri_plugin_opener::OpenerExt;
+            app.opener().open_url(review["url"].as_str().unwrap(),None::<&str>).map_err(|_|"메일 링크를 브라우저에서 열 수 없습니다.")?;
+            return Ok(Value::Null);
+        },
         "state"=>return Ok(view(&data,id)),
         "test"=>{
             let config=transport::config(&input)?;let selected=config.clone();let checks=tauri::async_runtime::spawn_blocking(move||transport::test(&selected)).await.map_err(|_|"메일 서버에 연결할 수 없습니다.")??;let ticket=uuid::Uuid::new_v4().to_string();let mut guard=state.mail.tickets.lock().await;guard.retain(|_,ticket|ticket.expires>std::time::Instant::now());if guard.len()>=20{guard.clear();}guard.insert(ticket.clone(),Ticket{owner:context.owner,config,expires:std::time::Instant::now()+Duration::from_secs(300)});return Ok(json!({"ticket":ticket,"checks":checks}));
@@ -88,11 +96,21 @@ pub async fn mail_action(app:AppHandle,state:State<'_,NasState>,action:String,in
                 .ok_or("메일을 다시 선택하세요.")?;
             let is_imap = account["protocol"] == "imap";
             let mut row = account["messages"][position].clone();
-            if !row["text"].is_string() {
-                let config = config(account)?;
+            if !row["text"].is_string() || (row["bodyFormat"] != 2 && is_imap && account["credentialId"].is_string()) {
                 let cached = row.clone();
-                let body = tauri::async_runtime::spawn_blocking(move || transport::read_message(&config, &cached))
-                    .await.map_err(|_| "메일 본문을 읽을 수 없습니다.")??;
+                let fetched = match config(account) {
+                    Ok(config) => tauri::async_runtime::spawn_blocking(move || transport::read_message(&config, &cached))
+                        .await.map_err(|_| "메일 본문을 읽을 수 없습니다.".to_owned()).and_then(|result| result),
+                    Err(error) => Err(error),
+                };
+                let body = match fetched {
+                    Ok(body) => body,
+                    Err(_) if row["text"].is_string() => {
+                        if is_imap && row["read"] != true { row["pendingRead"] = json!(true); }
+                        json!({})
+                    },
+                    Err(error) => return Err(error),
+                };
                 for (key, value) in body.as_object().ok_or("메일 본문을 읽을 수 없습니다.")? {
                     row[key] = value.clone();
                 }

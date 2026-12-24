@@ -39,17 +39,29 @@ fn folder_encode(value:&str)->String{
 fn parse(bytes:&[u8])->Result<Value>{
     use mailparse::MailHeaderMap;
     if bytes.len()>MESSAGE_LIMIT{return Err("메일 본문 크기가 수신 한도를 초과했습니다.".into());}
-    let parsed=mailparse::parse_mail(bytes).map_err(|_|"메일 본문 형식을 확인하세요.")?;let mut plain=Vec::new();let mut html=Vec::new();let mut attachments=Vec::new();
-    fn walk(mail:&mailparse::ParsedMail<'_>,plain:&mut Vec<String>,html:&mut Vec<String>,attachments:&mut Vec<Value>)->Result<()>{
+    let parsed=mailparse::parse_mail(bytes).map_err(|_|"메일 본문 형식을 확인하세요.")?;let mut plain=Vec::new();let mut html=Vec::new();let mut attachments=Vec::new();let mut images=std::collections::HashMap::new();
+    fn walk(mail:&mailparse::ParsedMail<'_>,plain:&mut Vec<String>,html:&mut Vec<String>,attachments:&mut Vec<Value>,images:&mut std::collections::HashMap<String,String>)->Result<()>{
+        if let Some(id)=mail.headers.get_first_value("Content-ID") {
+            if mail.ctype.mimetype.starts_with("image/") && images.len()<20 {
+                let bytes=mail.get_body_raw().map_err(|_|"메일 이미지를 읽을 수 없습니다.")?;
+                if images.values().map(String::len).sum::<usize>()+bytes.len()*4/3<=4*1024*1024 {
+                    if let Some(data)=super::mail_content::raster_data(&mail.ctype.mimetype,&bytes) {
+                        images.insert(id.trim().trim_matches(['<','>']).to_owned(),data);
+                        return Ok(());
+                    }
+                }
+            }
+        }
         let disposition=mail.get_content_disposition();let filename=disposition.params.get("filename").or_else(||mail.ctype.params.get("name"));
         if filename.is_some()||disposition.disposition==mailparse::DispositionType::Attachment{let size=mail.get_body_raw().map_err(|_|"첨부 정보를 읽을 수 없습니다.")?.len();attachments.push(json!({"name":filename.map(|s|s.chars().take(255).collect::<String>()).unwrap_or_else(||"첨부파일".into()),"size":size}));return Ok(());}
-        if !mail.subparts.is_empty(){for part in &mail.subparts{walk(part,plain,html,attachments)?;}return Ok(());}
+        if !mail.subparts.is_empty(){for part in &mail.subparts{walk(part,plain,html,attachments,images)?;}return Ok(());}
         if mail.ctype.mimetype=="text/plain"{plain.push(mail.get_body().map_err(|_|"메일 텍스트를 읽을 수 없습니다.")?);}else if mail.ctype.mimetype=="text/html"{html.push(mail.get_body().map_err(|_|"메일 HTML을 읽을 수 없습니다.")?);}Ok(())
     }
-    walk(&parsed,&mut plain,&mut html,&mut attachments)?;
+    walk(&parsed,&mut plain,&mut html,&mut attachments,&mut images)?;
+    let content=super::mail_content::render(&html.join("\n"),&images);
     let text=if !plain.is_empty(){plain.join("\n")}else{let mut output=String::new();let mut tag=false;for c in html.join("\n").chars(){if c=='<'{tag=true;output.push(' ');}else if c=='>'{tag=false;}else if !tag{output.push(c);}}output.replace("&nbsp;"," ").replace("&lt;","<").replace("&gt;",">").replace("&amp;","&")};
     let date=parsed.headers.get_first_value("Date").and_then(|value|mailparse::dateparse(&value).ok()).and_then(|seconds|chrono::DateTime::<chrono::Utc>::from_timestamp(seconds,0)).map(|date|date.to_rfc3339()).unwrap_or_default();
-    Ok(json!({"subject":parsed.headers.get_first_value("Subject").unwrap_or_else(||"(제목 없음)".into()).chars().take(1000).collect::<String>(),"from":parsed.headers.get_first_value("From").unwrap_or_else(||"보낸 사람 없음".into()),"to":parsed.headers.get_first_value("To").unwrap_or_default(),"date":date,"text":if text.trim().is_empty(){"텍스트 본문이 없는 메일입니다.".into()}else{text.chars().take(300000).collect::<String>()},"attachments":attachments}))
+    Ok(json!({"subject":parsed.headers.get_first_value("Subject").unwrap_or_else(||"(제목 없음)".into()).chars().take(1000).collect::<String>(),"from":parsed.headers.get_first_value("From").unwrap_or_else(||"보낸 사람 없음".into()),"to":parsed.headers.get_first_value("To").unwrap_or_default(),"date":date,"text":if text.trim().is_empty(){"텍스트 본문이 없는 메일입니다.".into()}else{text.chars().take(300000).collect::<String>()},"attachments":attachments,"content":content,"bodyFormat":2}))
 }
 struct Pop<S:Read+Write>{input:BufReader<S>}
 impl<S:Read+Write> Pop<S>{
@@ -75,7 +87,15 @@ pub(super) fn test(config:&Config)->Result<Vec<String>>{
 pub(super) fn sync(config:&Config,account:&Value,folder:&str)->Result<Value>{
     let old=account["messages"].as_array().cloned().unwrap_or_default();
     if config.protocol=="pop3"{let mut session=pop(config)?;let uidl=session.command("UIDL",true)?;let sizes=session.command("LIST",true)?;let sizes=String::from_utf8_lossy(&sizes).lines().filter_map(|line|line.split_once(' ').map(|(id,size)|(id.to_owned(),size.trim().parse::<usize>().unwrap_or(usize::MAX)))).collect::<std::collections::HashMap<_,_>>();let rows=String::from_utf8_lossy(&uidl).lines().filter_map(|line|line.split_once(' ').map(|(id,uid)|(id.to_owned(),uid.trim().to_owned()))).collect::<Vec<_>>();let mut messages=Vec::new();
-        for(number,uid)in rows.into_iter().rev().take(100){if !number.bytes().all(|b|b.is_ascii_digit())||uid.len()>512{continue;}let id=format!("pop:{uid}");if let Some(previous)=old.iter().find(|row|row["id"]==id){messages.push(previous.clone());continue;}
+        for(number,uid)in rows.into_iter().rev().take(100){if !number.bytes().all(|b|b.is_ascii_digit())||uid.len()>512{continue;}let id=format!("pop:{uid}");if let Some(previous)=old.iter().find(|row|row["id"]==id){
+                let mut row=previous.clone();
+                if row["bodyFormat"]!=2 && sizes.get(&number).copied().unwrap_or(usize::MAX)<=MESSAGE_LIMIT {
+                    if let Ok(body)=session.command(&format!("RETR {number}"),true).and_then(|bytes|parse(&bytes)) {
+                        for(key,value)in body.as_object().unwrap(){row[key]=value.clone();}
+                    }
+                }
+                messages.push(row);continue;
+            }
             let mut message=if sizes.get(&number).copied().unwrap_or(usize::MAX)>MESSAGE_LIMIT{json!({"subject":"용량이 큰 메일","text":"12 MiB를 초과하는 메일은 본문을 가져오지 않습니다.","from":config.email,"date":""})}else{parse(&session.command(&format!("RETR {number}"),true)?)?};
             message["id"]=json!(id);message["uid"]=json!(uid);message["folder"]=json!("INBOX");message["read"]=json!(false);message["star"]=json!(false);messages.push(message);
         }let _=session.command("QUIT",false);return Ok(json!({"folders":[{"path":"INBOX","name":"받은 편지함"}],"messages":messages,"retain":true,"downloadedFolders":["INBOX"]}));
@@ -98,7 +118,7 @@ pub(super) fn sync(config:&Config,account:&Value,folder:&str)->Result<Value>{
             let uid=row["uid"].as_u64().unwrap().to_string();
             row.as_object_mut().unwrap().remove("pendingRead");
             if row["pendingStar"].is_boolean(){session.uid_store(&uid,if row["pendingStar"]==true{"+FLAGS.SILENT (\\Flagged)"}else{"-FLAGS.SILENT (\\Flagged)"}).map_err(|_|failure())?;row.as_object_mut().unwrap().remove("pendingStar");}
-            if !row["text"].is_string(){if row["size"].as_u64().unwrap_or(0)>MESSAGE_LIMIT as u64{row["text"]=json!("이 메일은 용량이 커 본문을 저장하지 못했습니다. 서버 메일함에서 확인하세요.");}else{let body=session.uid_fetch(&uid,format!("BODY.PEEK[]<0.{}>",MESSAGE_LIMIT+1)).map_err(|_|failure())?;let source=body.iter().next().and_then(|row|row.body()).ok_or("메일이 이동되었거나 삭제됐습니다.")?;let parsed=parse(source)?;for(key,value)in parsed.as_object().unwrap(){row[key]=value.clone();}}}messages.push(row);
+            if !row["text"].is_string()||row["bodyFormat"]!=2{if row["size"].as_u64().unwrap_or(0)>MESSAGE_LIMIT as u64{row["text"]=json!("이 메일은 용량이 커 본문을 저장하지 못했습니다. 서버 메일함에서 확인하세요.");}else{let body=session.uid_fetch(&uid,format!("BODY.PEEK[]<0.{}>",MESSAGE_LIMIT+1)).map_err(|_|failure())?;let source=body.iter().next().and_then(|row|row.body()).ok_or("메일이 이동되었거나 삭제됐습니다.")?;let parsed=parse(source)?;for(key,value)in parsed.as_object().unwrap(){row[key]=value.clone();}}}messages.push(row);
         }
     }
     let _=session.logout();Ok(json!({"folders":folders,"messages":messages,"downloadedFolders":targets,"retain":false}))
@@ -138,4 +158,27 @@ pub(super) fn send(config:&Config,input:&Value,attachments:Vec<(String,Vec<u8>)>
     let mut builder=Message::builder().from(config.email.parse::<Mailbox>().map_err(|_|"발신 주소를 확인하세요.")?).subject(subject);for recipient in recipients{builder=builder.to(recipient);}
     let mut body=MultiPart::mixed().singlepart(SinglePart::plain(text.to_owned()));for(name,bytes)in attachments{body=body.singlepart(Attachment::new(name).body(bytes,ContentType::parse("application/octet-stream").map_err(|_|"첨부 형식을 확인하세요.")?));}
     let message=builder.multipart(body).map_err(|_|"메일 메시지를 만들 수 없습니다.")?;smtp(config)?.send(&message).map_err(|_|"메일 발송에 실패했습니다. SMTP 설정과 인증서를 확인하세요.")?;Ok(())
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mime_keeps_html_activation_links_and_named_cid_images() {
+        let image=STANDARD.encode(b"\x89PNG\r\n\x1a\nfixture");
+        let raw=format!("From: Test <mail@example.test>\r\nSubject: Activation\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=parts\r\n\r\n--parts\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Hello <a href=\"https://example.test/activate?k=fixture\">Activate</a><img src=\"cid:logo\"></p>\r\n--parts\r\nContent-Type: image/png; name=logo.png\r\nContent-Disposition: inline; filename=logo.png\r\nContent-ID: <logo>\r\nContent-Transfer-Encoding: base64\r\n\r\n{image}\r\n--parts--\r\n");
+        let message=parse(raw.as_bytes()).unwrap();
+        assert_eq!(message["bodyFormat"],2);
+        let content=message["content"].to_string();
+        assert!(content.contains("https://example.test/activate?k=fixture"));
+        assert!(content.contains("data:image/png;base64,"));
+        assert_eq!(message["attachments"].as_array().unwrap().len(),0);
+    }
+    #[test]
+    fn plain_mail_remains_available_for_automatic_link_detection() {
+        let message=parse(b"Content-Type: text/plain; charset=utf-8\r\n\r\nOpen https://example.test/activate?code=fixture").unwrap();
+        assert!(message["text"].as_str().unwrap().contains("https://example.test/activate?code=fixture"));
+        assert!(message["content"].as_array().unwrap().is_empty());
+    }
 }

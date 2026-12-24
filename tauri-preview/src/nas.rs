@@ -10,6 +10,7 @@ pub mod ai;
 pub mod ai_files;
 pub mod mail;
 pub mod mail_transport;
+pub mod mail_content;
 pub mod server;
 pub mod monitor;
 pub mod updater;

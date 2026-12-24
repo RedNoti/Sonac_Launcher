@@ -43,6 +43,9 @@ const outlines = {
 };
 
 const referenceOutlines = {
+  mailRead: { path: 'M3 10l9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10l9 7 9-7M3.5 20l6.5-5M20.5 20L14 15' },
+  shieldAlert: { path: 'M12 3l8 3v6c0 4.5-4 7.5-8 9-4-1.5-8-4.5-8-9V6zM12 8v5M12 16h.01' },
+  home: { path: 'M3 10l9-7 9 7M5.5 8.5V21h5v-7h3v7h5V8.5' },
   sun: { path:'M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',circles:[[12,12,4]] },
   moon: { path:'M20.5 14.2A8.7 8.7 0 0 1 9.8 3.5 8.8 8.8 0 1 0 20.5 14.2z' },
   back: { path: 'M16 5v14L5 12z' },

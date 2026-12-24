@@ -185,3 +185,19 @@ test('a delayed initial snapshot cannot overwrite a completed automatic login ev
   finish({ connected: false, nasRestoring: true });
   assert.equal((await initial).connected, true);
 });
+
+
+test('mail links ask native code for address recognition and pass the explicit proceed choice separately', async () => {
+  const calls = [];
+  const page = bridge(async (command, args) => { calls.push([command, args]); return { known: false }; });
+  const url = 'https://example.test/activate?code=fixture';
+  await page.api.mailReviewLink(url);
+  await page.api.mailOpenLink(url, true);
+  assert.equal(calls[0][0], 'mail_action');
+  assert.equal(calls[0][1].action, 'reviewLink');
+  assert.equal(calls[0][1].input.url, url);
+  assert.equal(calls[1][1].action, 'openLink');
+  assert.equal(calls[1][1].input.confirmed, true);
+  await page.api.mailOpenLink(url);
+  assert.equal(calls[2][1].input.confirmed, false);
+});

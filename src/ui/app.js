@@ -231,12 +231,13 @@ function drawConnectionForm() {
   if (showStatus) drawSigninServiceStatus();
   $('login-form').hidden = server || serverOnly;
   $('server-login').hidden = !server;
-  $('nas-actions').hidden = server || !selectedNas;
+  $('nas-actions').hidden = server || !selectedNas || (!state.connected && !!signinProgress(state));
   $('server-login-submit').disabled = serverLoginPending || !!state?.serverRestoring ||
     updateRequested || !!state?.applyingUpdate;
   $('server-login-back').hidden = !!setupAccount;
   $('login-title').textContent = !state.connected && signinProgress(state) ? signinProgress(state) : server ? '서버 업데이터 로그인' : loginMode === 'edit' ? 'NAS 연결 수정' :
     selectedNas ? selectedNas.name || new URL(selectedNas.url).host : 'Synology NAS 등록';
+  $('login-title').title = $('login-title').textContent;
 }
 
 let signinPanelMotion;
