@@ -40,9 +40,7 @@ if(process.env.GH_TOKEN||process.env.CI){
   const rel=await fetchJson(`https://api.github.com/repos/${repository}/releases/tags/${baseline}`);
   const asset=(rel.assets||[]).find(a=>a.name.endsWith(suffix));
   if(!asset)throw Error(`Baseline asset *${suffix} not found in ${baseline}`);
-  const res=await fetch(asset.browser_download_url,{headers:{'User-Agent':'sonac-upgrade-smoke'}});
-  if(!res.ok)throw Error(`HTTP ${res.status} downloading ${asset.name}`);
-  await fs.writeFile(path.join(old,asset.name),Buffer.from(await res.arrayBuffer()));
+  exec('curl',['-fsSL','--http1.1','--retry','3','--retry-delay','2','-o',path.join(old,asset.name),asset.browser_download_url],{stdio:'inherit',timeout:120000});
 }
 const previous=path.join(old,(await fs.readdir(old)).find(name=>name.endsWith(suffix)));
 const incoming=path.resolve('dist','sonac_launcher-'+releaseVersion+'-'+suffix);
