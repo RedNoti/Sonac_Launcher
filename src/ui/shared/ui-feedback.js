@@ -2,7 +2,7 @@
 
 document.addEventListener('DOMContentLoaded', () => {
   const backIds = ['server-login-back','ai-login-back','ai-back','server-home-back','settings-back','github-home','browser-home','video-back','music-back','terminal-home'];
-  const homeIds = new Set(['ai-back','server-home-back','github-home','browser-home','video-back','music-back','terminal-home']);
+  const homeIds = new Set(['server-home-back']);
   for (const id of backIds) {
     const button = document.getElementById(id);
     if (!button) continue;

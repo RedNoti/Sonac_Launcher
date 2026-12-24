@@ -111,3 +111,21 @@ test('NAS address inputs remain owned by the login form while moved to the setup
     assert.match(input[0], /\bform="login-form"/u, `${name} must stay in login-form.elements outside the form subtree`);
   }
 });
+
+test('parallel account restore and update progress do not replay the login page transition', () => {
+  let transitions = 0;
+  const page = vm.createContext({ state: { usageMode: 'nas', connected: false, nasRestoring: true },
+    editingUsage: false, settingsOpen: false, browserMode: null, servicePage: undefined, mailOpen: false,
+    pageChangePending: false, pendingPageState: undefined, pageTransition: undefined,
+    $: () => ({ hidden: true }), navigate(callback) { transitions++; callback(); } });
+  vm.runInContext(source.slice(source.indexOf('function authenticationPage('), source.indexOf('function navigate(')), page);
+  vm.runInContext(source.slice(source.indexOf('function apply(next,'), source.indexOf('  const previous = state;', source.indexOf('function apply(next,'))) + 'state = next; }', page);
+  const account = { files: [] };
+  page.apply({ ...page.state, serverUpdaterAccount: account, serverRestoring: false });
+  for (const status of ['checking', 'downloading', 'current']) page.apply({ ...page.state, update: { status } });
+  assert.equal(transitions, 0);
+  page.apply({ ...page.state, connected: true, nasRestoring: false }); assert.equal(transitions, 1);
+  page.apply({ ...page.state, update: { status: 'current' } }); assert.equal(transitions, 1);
+  page.state = { usageMode: 'server', connected: false, serverRestoring: true };
+  page.apply({ ...page.state, serverUpdaterAccount: account, serverRestoring: false }); assert.equal(transitions, 2);
+});

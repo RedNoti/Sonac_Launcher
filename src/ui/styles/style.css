@@ -2821,3 +2821,13 @@ html:not([data-device]) body { font-size: var(--ui-font-size, 16px); }
 .mail-link-warning-address { margin: 20px 0; padding: 16px; border-radius: 14px; background: var(--tonal); overflow-wrap: anywhere; }
 .mail-link-warning-address p { color: var(--muted); font-size: 12px; max-height: 100px; overflow: auto; margin: 8px 0 0; }
 .mail-link-warning .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+[data-file-path] { -webkit-user-drag: none; user-select: none; }
+body.nas-pointer-dragging, body.nas-pointer-dragging * { user-select: none !important; cursor: grabbing !important; }
+.nas-drag-ghost { position: fixed; z-index: 10000; pointer-events: none; padding: 10px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--focus); box-shadow: 0 8px 28px #0004; color: var(--text); font-size: 13px; }
+.nas-drag-ghost.invalid { color: var(--muted); border-color: var(--border); }
+#up-button.file-drop-target, #breadcrumbs button.file-drop-target, .favorite-row button.file-drop-target {
+  background: var(--selection);
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}

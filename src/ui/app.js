@@ -63,6 +63,15 @@ let pageTransition;
 let pageChangePending = false;
 let pendingPageState;
 
+function authenticationPage(value) {
+  if (!value.usageMode || editingUsage) return 'setup';
+  if (settingsOpen && !browserMode) return 'settings';
+  if (value.usageMode === 'mail') return 'mail';
+  if (servicePage === 'ai' && (value.connected || value.serverUpdaterAccount)) return 'ai';
+  if (value.serverUpdaterAccount && !mailOpen && (servicePage === 'server' || value.usageMode === 'server')) return 'server';
+  return value.connected ? 'nas' : 'signin';
+}
+
 function navigate(change, browserMotion) {
   if (pageTransition) return;
   if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches ||
@@ -1531,7 +1540,7 @@ function apply(next, animate = true) {
     servicePage = undefined;
   }
   if (animate && state && $('usage-setup').hidden &&
-      (state.connected !== next.connected || !!state.serverUpdaterAccount !== !!next.serverUpdaterAccount)) {
+      authenticationPage(state) !== authenticationPage(next)) {
     if (!pageTransition) {
       navigate(() => {
         const latest = pendingPageState ?? next;
@@ -1847,6 +1856,8 @@ function browseButtons() {
   const noShare = browserPath === '/' && state.profile.provider === 'synology';
   const blocked = transferring && transferDirection !== 'upload';
   $('up-button').disabled = browserPath === '/' || blocked;
+  if (browserMode === 'remote' && parentOf(browserPath) !== '/') $('up-button').dataset.dropFolder = parentOf(browserPath);
+  else delete $('up-button').dataset.dropFolder;
   $('refresh-button').disabled = loadingFolder || blocked;
   for (const id of ['upload-button', 'upload-folder-button']) {
     $(id).hidden = browserMode !== 'remote' || !state.settings.remoteWrites;
@@ -1868,7 +1879,9 @@ function breadcrumb() {
   for (const name of browserPath.split('/').slice(1).filter(Boolean)) {
     folder += '/' + name;
     const target = folder;
-    crumbs.append(make('span', '/'), button(name, () => navigateFolder(target)));
+    const crumb = button(name, () => navigateFolder(target));
+    if (browserMode === 'remote') crumb.dataset.dropFolder = target;
+    crumbs.append(make('span', '/'), crumb);
   }
   crumbs.lastChild.setAttribute('aria-current', 'location');
   crumbs.scrollLeft = crumbs.scrollWidth;
@@ -2148,7 +2161,7 @@ function fileLabel(file, className) {
   label.title = file.name;
   if (browserMode !== 'picker') {
     label.dataset.filePath = file.path;
-    label.draggable = browserMode === 'remote' && browserPath !== '/' && !!state.settings.remoteWrites;
+    label.draggable = false; // NAS moves use pointer events; native OS drops remain separate.
     label.addEventListener('dblclick', event => {
       if (!event.metaKey && !event.ctrlKey && !event.shiftKey) void openEntry(file);
     });
@@ -2228,6 +2241,7 @@ function drawFavorites() {
       const row = make('div', '', 'favorite-row');
       row.dataset.path = path;
       item.title = path;
+      item.dataset.dropFolder = path;
       const name = path.split('/').at(-1);
       item.append(icon('star', '#a9c6f8'), make('span', name));
       const remove = button('×', () => {
@@ -4505,9 +4519,7 @@ document.addEventListener('keydown', event => {
   }
 });
 
-const nasDragType = 'application/x-sonac-nas-entries';
 const nasDropZone = $('browser').querySelector('.explorer-content');
-let nasDrag;
 let nasDropTarget;
 
 function draggingLocalFiles(event) {
@@ -4520,75 +4532,67 @@ function clearNasDropTarget() {
 }
 
 function canDropOnNas() {
-  return !$('browser').hidden && browserMode === 'remote' && !!state.settings.remoteWrites && !transferring && !loadingFolder;
+  return !$('browser').hidden && browserMode === 'remote' && !!state.settings.remoteWrites && !transferring && !loadingFolder && !document.querySelector('dialog[open]');
 }
 
-nasDropZone.addEventListener('dragstart', event => {
-  const item = event.target.closest('[data-file-path]');
-  if (!item || !canDropOnNas() || browserPath === '/') return event.preventDefault();
-  const paths = selected.has(item.dataset.filePath) ? selectedFiles().map(file => file.path) : [item.dataset.filePath];
-  nasDrag = { folder: browserPath, paths };
-  event.dataTransfer.setData(nasDragType, 'move');
-  event.dataTransfer.effectAllowed = 'move';
-});
-
-function nasDropDestination(event, local) {
+function nasDropDestination(event, local, drag) {
+  if (!canDropOnNas()) return;
   const folder = event.target.closest('[data-drop-folder]');
   if (folder) {
     const path = folder.dataset.dropFolder;
-    if (local || !nasDrag.paths.some(source => path === source || path.startsWith(source + '/'))) {
-      return { path, element: folder };
-    }
-    return;
+    if (path === '/' || (!local && (!drag || path === drag.folder || drag.paths.some(source => path === source || path.startsWith(source + '/'))))) return;
+    return { path, element: folder };
   }
   if (local && browserPath !== '/') return { path: browserPath, element: $('browser-results') };
 }
 
-nasDropZone.addEventListener('dragover', event => {
-  const local = draggingLocalFiles(event);
-  const moving = nasDrag && event.dataTransfer.types.includes(nasDragType);
-  if (!local && !moving) return;
-  event.preventDefault();
-  const target = canDropOnNas() && nasDropDestination(event, local);
-  event.dataTransfer.dropEffect = target ? (local ? 'copy' : 'move') : 'none';
-  if (target?.element === nasDropTarget) return;
-  clearNasDropTarget();
-  if (target) {
-    nasDropTarget = target.element;
-    nasDropTarget.classList.add('file-drop-target');
-  }
-});
-nasDropZone.addEventListener('dragleave', event => {
-  if (!nasDropZone.contains(event.relatedTarget)) clearNasDropTarget();
-});
-document.addEventListener('dragend', () => {
-  nasDrag = undefined;
-  clearNasDropTarget();
-});
-nasDropZone.addEventListener('drop', event => {
-  const local = draggingLocalFiles(event);
-  const moving = nasDrag && event.dataTransfer.types.includes(nasDragType);
-  if (!local && !moving) return;
-  event.preventDefault();
-  clearNasDropTarget();
+function highlightNasDrop(target) {
+  nasDropTarget = target.element;
+  nasDropTarget.classList.add('file-drop-target');
+}
+
+async function moveNasDrag({ folder, paths }, target) {
   if (!canDropOnNas()) return;
-  const target = nasDropDestination(event, local);
-  if (!target) return;
-  if (local) {
-    uploadNasFiles(target.path, Array.from(event.dataTransfer.files));
-    return;
-  }
-  const { folder, paths } = nasDrag;
-  nasDrag = undefined;
-  void transfer(async () => {
+  const result = await transfer(async () => {
     const result = await api.moveNas(folder, paths, target.path);
     if (!result) return;
     const failed = result.total - result.moved;
     return { failed: failed > 0, message: result.moved + '개 이동' +
       (failed ? ' · ' + failed + '개는 원래 폴더에 남았습니다.' : ' · ' + target.path) };
-  }, undefined, 'move').then(async result => {
-    if (result && browserMode === 'remote' && browserPath === folder) await loadFolder(folder);
-  });
+  }, undefined, 'move');
+  if (result && browserMode === 'remote' && browserPath === folder) await loadFolder(folder);
+}
+
+window.createNasFileDrag({
+  root: $('browser'),
+  begin(item) {
+    if (!canDropOnNas() || browserPath === '/' || !$('browser-results').contains(item)) return;
+    const paths = selected.has(item.dataset.filePath) ? selectedFiles().map(file => file.path) : [item.dataset.filePath];
+    return { folder: browserPath, paths };
+  },
+  destination: (element, drag) => nasDropDestination({ target: element }, false, drag),
+  drop: moveNasDrag, highlight: highlightNasDrop, clear: clearNasDropTarget, report: toast
+});
+
+nasDropZone.addEventListener('dragstart', event => {
+  if (event.target.closest('[data-file-path]')) event.preventDefault();
+});
+nasDropZone.addEventListener('dragover', event => {
+  if (!draggingLocalFiles(event)) return;
+  event.preventDefault();
+  const target = nasDropDestination(event, true);
+  event.dataTransfer.dropEffect = target ? 'copy' : 'none';
+  clearNasDropTarget(); if (target) highlightNasDrop(target);
+});
+nasDropZone.addEventListener('dragleave', event => {
+  if (!nasDropZone.contains(event.relatedTarget)) clearNasDropTarget();
+});
+document.addEventListener('dragend', clearNasDropTarget);
+nasDropZone.addEventListener('drop', event => {
+  if (!draggingLocalFiles(event)) return;
+  event.preventDefault(); clearNasDropTarget();
+  const target = nasDropDestination(event, true);
+  if (target) uploadNasFiles(target.path, Array.from(event.dataTransfer.files));
 });
 for (const type of ['dragover', 'drop']) {
   window.addEventListener(type, event => {
