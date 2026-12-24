@@ -11,7 +11,9 @@ pub(super) fn tray(app:&AppHandle,visible:bool)->Result<()>{
 }
 pub(crate) fn initialize(app:&AppHandle,state:&NasState)->Result<()>{
     #[cfg(desktop)]{
-        let data=settings::load(app)?;let visible=data["hideMenuBarIcon"]!=true;tray(app,visible)?;state.desktop.visible.store(visible,Ordering::Release);
+        let data=settings::load(app)?;
+        if let Some(window)=app.get_webview_window("main"){window.set_zoom(settings::ui_scale(&data["uiScale"]) as f64 / 100.0).map_err(|_|"화면 배율을 적용할 수 없습니다.")?;}
+        let visible=data["hideMenuBarIcon"]!=true;tray(app,visible)?;state.desktop.visible.store(visible,Ordering::Release);
         if let Some(window)=app.get_webview_window("main"){let handle=app.clone();window.on_window_event(move|event|{if let tauri::WindowEvent::CloseRequested{api,..}=event{let state=handle.state::<NasState>();if state.desktop.visible.load(Ordering::Acquire){api.prevent_close();if let Some(window)=handle.get_webview_window("main"){let _=window.hide();}}}});}
     }Ok(())
 }

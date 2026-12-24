@@ -19,6 +19,7 @@
   <script defer src="nas/file-drag.js"></script>
   <script defer src="shared/home-layout.js"></script>
   <script defer src="shared/select-controls.js"></script>
+  <script defer src="shared/server-project-menu.js"></script>
   <script defer src="app.js"></script>
   <script defer src="shared/ui-feedback.js"></script>
   <script defer src="shared/mobile-ui.js"></script>
@@ -31,6 +32,8 @@
         <section class="usage-step" aria-labelledby="usage-welcome">
           <img class="usage-logo" src="assets/app.png" width="64" height="64" alt="">
           <h1 id="usage-welcome" tabindex="-1">SONAC LAUNCHER에<br>오신 것을 환영합니다</h1>
+          <p class="usage-backup-caption">설정 백업 파일이 있나요?</p>
+          <button id="usage-backup-import" type="button">백업 파일로 시작하기</button>
         </section>
         <section class="usage-step" aria-labelledby="usage-choose" hidden>
           <h1 id="usage-choose" tabindex="-1">어떤 용도로 사용할까요?</h1>
@@ -150,8 +153,9 @@
           </form>
         </div>
         <div id="signin-loading" class="signin-loading" role="status">
-          <span class="signin-spinner" aria-hidden="true"></span>
-          <span id="signin-loading-status">앱을 시작하는 중…</span>
+          <div class="signin-loading-progress"><span class="signin-spinner" aria-hidden="true"></span>
+          <span id="signin-loading-status">앱을 시작하는 중…</span></div>
+          <button id="signin-cancel-nas" type="button" class="primary" hidden>NAS 전환 · 로그인 취소</button>
         </div>
       </div>
     </section>
@@ -573,6 +577,10 @@
       <section id="settings-launcher" class="settings-section" aria-labelledby="settings-launcher-title" hidden>
         <h2 id="settings-launcher-title" tabindex="-1">런처</h2>
         <div class="settings-group">
+          <div class="setting-option settings-backup-option">
+            <span>설정 백업 <small>저장소·동기화·화면·프로젝트 구성을 저장합니다. 비밀번호와 로그인 토큰은 포함하지 않습니다.</small></span>
+            <div class="settings-backup-actions"><button id="settings-backup-export" type="button">백업 저장</button><button id="settings-backup-import" type="button">불러오기</button></div>
+          </div>
           <div class="setting-option appearance-option">
             <span class="appearance-caption"><span>화면 모드</span><span class="appearance-divider" aria-hidden="true">|</span><span class="appearance-mode-label" aria-live="polite"><span id="appearance-mode-text">다크 모드</span></span></span>
             <button class="appearance-toggle" id="settings-appearance" type="button" role="switch" aria-checked="true" aria-label="다크 모드 사용">
@@ -594,6 +602,10 @@
       </svg>
     </button>
           </div>
+          <label class="setting-option ui-scale-option" for="settings-ui-scale">
+            <span>화면 크기 <small>아이콘과 글자를 함께 조절합니다.</small></span>
+            <span class="ui-scale-control"><input id="settings-ui-scale" type="range" min="80" max="140" step="5" value="100"><output id="settings-ui-scale-value" for="settings-ui-scale">100%</output></span>
+          </label>
           <label class="setting-option">
             <span><span id="settings-tray-label">메뉴 막대 아이콘 표시</span> <small>아이콘에서 런처를 다시 열 수 있습니다.</small></span>
             <input id="settings-tray" class="setting-switch" type="checkbox" role="switch">

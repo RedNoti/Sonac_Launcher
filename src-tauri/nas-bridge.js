@@ -143,6 +143,7 @@
     areaGroupMove: (id, targetId) => workspace('groupMove', { id, targetId }),
     areaGroupRemove: id => workspace('groupRemove', { id }),
     folderFavorite: (folder, enabled) => workspace('favorite', { folder, enabled }),
+    backupSettings: action => prompted('nas_settings_backup', { action }),
     settings: input => call('nas_settings', { input }),
     setPreference: (name, value) => call('nas_preference', { name, value }),
     remoteWrites: enabled => call('nas_remote_writes', { enabled }),

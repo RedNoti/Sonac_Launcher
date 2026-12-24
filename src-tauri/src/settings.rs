@@ -8,6 +8,11 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
+
+pub(crate) fn ui_scale(value: &Value) -> u64 {
+    value.as_u64().filter(|value| (80..=140).contains(value) && value % 5 == 0).unwrap_or(100)
+}
+
 const MAX_SETTINGS: u64 = 16 * 1024 * 1024;
 const WORKSPACE_FIELDS: &[&str] = &[
     "remote",
@@ -117,6 +122,7 @@ fn import(source: &Value) -> Value {
         "hideMenuBarIcon": source["hideMenuBarIcon"] == true,
         "extractPromptPreference": source["extractPromptPreference"],
         "lightMode": source["lightMode"] == true,
+        "uiScale": ui_scale(&source["uiScale"]),
         "skipFileConfirmations": source["skipFileConfirmations"] == true,
         "syncConflictPolicy": source["syncConflictPolicy"].as_str().unwrap_or("ask")
     });
@@ -156,6 +162,16 @@ pub fn workspace_defaults() -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ui_scale_has_safe_bounds_and_survives_import() {
+        for scale in [80, 100, 125, 140] {
+            assert_eq!(super::ui_scale(&serde_json::json!(scale)), scale);
+            assert_eq!(super::import(&serde_json::json!({"uiScale":scale}))["uiScale"], scale);
+        }
+        for value in [serde_json::json!(null), serde_json::json!("120"), serde_json::json!(-80), serde_json::json!(75), serde_json::json!(145), serde_json::json!(101)] {
+            assert_eq!(super::ui_scale(&value), 100);
+        }
+    }
     use super::*;
 
     #[test]

@@ -16,6 +16,7 @@ pub mod monitor;
 pub mod updater;
 pub mod desktop;
 pub mod background;
+pub mod backup;
 pub mod drops;
 pub mod tls;
 pub mod dav;
@@ -511,6 +512,7 @@ fn snapshot(session: Option<&NasSession>, data: &Value) -> Value {
     let mut state = json!({
         "versionLabel":format!("a{}",option_env!("SONAC_RELEASE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))),"packaged":!cfg!(debug_assertions), "usageMode": data["usageMode"], "usageFeatures": features,
         "connected": session.is_some(), "nasProfiles": data["profiles"], "activeProfile": data["activeProfile"], "runningAreas": [],
+        "uiScale": settings::ui_scale(&data["uiScale"]), "autoLoginPaused": data["autoLoginPaused"] == true,
         "lightMode": data["lightMode"] == true, "skipFileConfirmations": data["skipFileConfirmations"] == true,
         "syncConflictPolicy": data["syncConflictPolicy"],
         "extractInPlace": data["extractInPlace"] == true,
@@ -579,9 +581,15 @@ pub async fn nas_preference(
         return nas_state(app, state.clone()).await;
     }
     match name.as_str() {
+        "uiScale" if value.as_u64().is_some_and(|scale| settings::ui_scale(&value) == scale) => {}
         "syncConflictPolicy" if matches!(value.as_str(), Some("ask" | "keep" | "replace")) => {}
         "lightMode" | "skipFileConfirmations" | "extractInPlace" | "skipExtractConfirmation" if value.is_boolean() => {}
         _ => return Err("지원하지 않는 설정입니다.".into()),
+    }
+    if name == "uiScale" {
+        if let Some(window) = app.get_webview_window("main") {
+            window.set_zoom(settings::ui_scale(&value) as f64 / 100.0).map_err(|_| "화면 배율을 적용할 수 없습니다.")?;
+        }
     }
     let mut data = app_settings(&app, &state).await?;
     if name == "skipExtractConfirmation" { data["extractPromptPreference"] = json!({"version":1,"skip":value}); } else { data[&name] = value; }

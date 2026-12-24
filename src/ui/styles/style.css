@@ -1005,35 +1005,17 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .signin-heading-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 @media (min-width: 701px) {
   #signin {
-    --signin-brand-gap: 36px;
-    --signin-top: clamp(84px, calc(24vh - 12px), 200px);
-    align-content: start;
-    align-items: start;
-    padding-top: var(--signin-top);
+    grid-template-columns: repeat(2, minmax(0, 440px));
+    justify-content: center; align-content: center; align-items: center;
+    max-width: 1120px; gap: clamp(32px, 6vw, 72px);
+    padding: 82px clamp(28px, 5vw, 64px) 48px;
   }
-  #signin .signin-brand { margin-bottom: var(--signin-brand-gap); }
-  #signin > .login-card, #signin > .signin-service-status {
-    margin-top: calc(52px + var(--signin-brand-gap));
-  }
+  #signin .signin-brand { margin-bottom: 36px; }
 }
 #signin[data-nas-configuring="true"] #login-form { gap: clamp(8px, 1.4dvh, 13px); }
 #signin[data-nas-configuring="true"] #login-form input:not([type="checkbox"]),
 #signin[data-nas-configuring="true"] #login-button {
   min-height: clamp(38px, 6dvh, var(--control-large));
-}
-@media (min-width: 701px) {
-  #signin[data-nas-configuring="true"] {
-    --configuration-top: clamp(48px, 8dvh, 68px);
-    padding-block: var(--configuration-top) 12px;
-    align-content: stretch;
-  }
-  #signin[data-nas-configuring="true"] .signin-sources {
-    margin-top: calc(var(--signin-top) - var(--configuration-top));
-  }
-  #signin[data-nas-configuring="true"] > .login-card {
-    align-self: center;
-    margin-top: 0;
-  }
 }
 
 .signin-update { position: absolute; top: 18px; right: clamp(28px, 7.5vw, 96px); display: flex; gap: 8px; }
@@ -2831,3 +2813,29 @@ body.nas-pointer-dragging, body.nas-pointer-dragging * { user-select: none !impo
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
+/* Project action menus must escape the scrollable project list. */
+.server-project-menu, .server-dashboard .server-project-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 30;
+  overflow: auto;
+  box-sizing: border-box;
+}
+.server-project-menu[hidden], .server-project-menu[popover]:not(:popover-open) { display: none; }
+
+.signin-loading { display: flex; flex-direction: column; align-items: stretch; }
+.signin-loading-progress { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding-block: 24px; }
+#signin-cancel-nas { width: 100%; min-height: var(--control-large); }
+.ui-scale-control { display: flex; align-items: center; gap: 14px; width: min(320px, 55%); }
+.ui-scale-control output { min-width: 44px; text-align: right; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+#settings-ui-scale { appearance: none; flex: 1; min-width: 60px; width: 100%; height: 8px; padding: 0; min-height: 0; border: 0; border-radius: 999px; background: var(--tonal); cursor: pointer; accent-color: var(--focus); }
+#settings-ui-scale::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border: 3px solid var(--panel); border-radius: 50%; background: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+#settings-ui-scale::-moz-range-thumb { width: 16px; height: 16px; border: 3px solid var(--panel); border-radius: 50%; background: var(--focus); }
+#settings-ui-scale:focus-visible { outline: 2px solid var(--focus); outline-offset: 6px; }
+.signin-form-area > form { margin: 0; }
+.settings-backup-actions { display: flex; flex: none; gap: 8px; }
+.settings-backup-actions button { white-space: nowrap; }
+.settings-backup-option { gap: 18px; flex-wrap: wrap; }
+.usage-backup-caption { font-size: 14px; color: var(--muted); margin: 8px 0 0; }
+#usage-backup-import { margin-top: 4px; }

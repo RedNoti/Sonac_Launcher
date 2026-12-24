@@ -129,3 +129,24 @@ test('parallel account restore and update progress do not replay the login page 
   page.state = { usageMode: 'server', connected: false, serverRestoring: true };
   page.apply({ ...page.state, serverUpdaterAccount: account, serverRestoring: false }); assert.equal(transitions, 2);
 });
+
+
+test('automatic NAS restore exposes cancellation and leaves the saved NAS selected without signing in', async () => {
+  const nodes = new Map();
+  const $ = id => { if (!nodes.has(id)) nodes.set(id, {textContent:'',addEventListener(type,callback){this[type]=callback;}}); return nodes.get(id); };
+  const profile = {id:'saved',url:'https://nas.example.test',user:'user'};
+  const next = {usageMode:'nas',connected:false,nasRestoring:false,autoLoginPaused:true,nasProfiles:[profile],activeProfile:'saved'};
+  let switched=0, selected;
+  const page = signinContext({ $, state:{usageMode:'nas',connected:false,nasRestoring:true}, servicePage:undefined,
+    api:{async switchNas(){switched++;return next;},login(){assert.fail('Cancellation must not initiate another login');}},
+    busy: (_control, action) => action, apply: value => {page.state=value;}, selectNas: profile => {selected=profile;},notice(){} });
+  vm.runInContext(source.slice(source.indexOf('function drawSigninLoading()'), source.indexOf('const mailUI =')), page);
+  page.drawSigninLoading(); assert.equal($('signin-cancel-nas').hidden,false);
+  vm.runInContext(source.slice(source.indexOf("$('signin-cancel-nas').addEventListener"),source.indexOf('const uiScaleControl =')),page);
+  await $('signin-cancel-nas').click();
+  assert.equal(switched,1); assert.equal(selected,profile); assert.equal(page.state.connected,false);
+  page.drawSigninLoading(); assert.equal($('signin-cancel-nas').hidden,true); assert.equal($('login-form').inert,false);
+  page.state = {...next,usageMode:'both',serverRestoring:true};
+  page.drawSigninLoading(); assert.equal($('login-form').inert,false);
+  page.servicePage = 'server'; page.drawSigninLoading(); assert.equal($('login-form').inert,true);
+});

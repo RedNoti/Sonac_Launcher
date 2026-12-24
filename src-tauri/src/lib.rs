@@ -45,7 +45,23 @@ fn preview_files(folder: &str) -> Vec<Value> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Migration and isolated package probes must keep their own command process.
+    #[cfg(desktop)]
+    let builder = if std::env::args().any(|arg| arg == "--import-nas-accounts")
+        || std::env::var_os("SONAC_UPGRADE_SMOKE_OUTPUT").is_some() {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+    };
+    builder
         .manage(nas::NasState::default())
         .manage(terminal::TerminalState::default())
         .plugin(tauri_plugin_dialog::init())
@@ -136,6 +152,7 @@ pub fn run() {
             nas::nas_list,
             nas::nas_remote_writes,
             nas::nas_preference,
+            nas::backup::nas_settings_backup,
             nas::prompts::nas_prompt_answer,
             nas::workspace::nas_workspace,
             nas::admin::nas_admin_status,

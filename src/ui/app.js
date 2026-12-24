@@ -158,7 +158,8 @@ function signinProgress(value) {
   if (updateRequested || value.applyingUpdate) return '업데이트 중…';
   if (value.nasRestoring) return 'NAS 자동 로그인 중…';
   if (loginPending || value.connecting) return 'NAS 로그인 중…';
-  if (value.serverRestoring) return '서버 업데이터 자동 로그인 중…';
+  if (value.serverRestoring && !(value.autoLoginPaused && value.usageMode !== 'server' &&
+      (typeof servicePage === 'undefined' || servicePage !== 'server'))) return '서버 업데이터 자동 로그인 중…';
   if (serverLoginPending) return '로그인 중…';
   return '';
 }
@@ -324,6 +325,7 @@ function drawSigninLoading() {
   $('login-form').inert = busy;
   $('server-login').inert = busy;
   $('signin-loading').hidden = !busy;
+  $('signin-cancel-nas').hidden = !state.nasRestoring || !!(updateRequested || state.applyingUpdate);
 }
 
 const mailUI = window.createMailUI({api,icon,toast,
@@ -364,7 +366,10 @@ function showPage() {
   $('nas-profiles').hidden = choosing && usageStep === 2 ? usageConnection === 'server' : state.usageMode === 'server';
   $('signin-services').hidden = state.usageMode === 'nas';
   $('server-home').hidden = choosing || showSettings || !showServer;
-  if ($('server-home').hidden && logProject) closeServerLogs();
+  if ($('server-home').hidden) {
+    window.closeServerProjectMenu();
+    if (logProject) closeServerLogs();
+  }
   $('settings-page').hidden = !showSettings;
   if (showSettings) drawSettings();
   const returningToChat = $('ai-home').hidden && !choosing && !showSettings && showAi;
@@ -695,8 +700,9 @@ function drawServerHome(previous) {
     }, { glyph: 'terminal' });
     logs.setAttribute('aria-controls', 'server-log-panel');
     logs.setAttribute('aria-expanded', String(logProject?.id === file.id));
-    const more = make('details', '', 'server-project-more');
-    const summary = make('summary', '', 'server-icon-button');
+    const more = make('div', '', 'server-project-more');
+    const summary = make('button', '', 'server-icon-button');
+    summary.type = 'button';
     summary.setAttribute('aria-label', '더보기');
     summary.title = '더보기';
     summary.append(icon('more', '#dbe7ff'));
@@ -706,7 +712,7 @@ function drawServerHome(previous) {
       command('설정 폴더', () => api.serverDataFolder(file.id)),
       command('연결 해제', () => api.serverFileRemove(file.id), { disabled: pending || phase === 'running', style: 'danger' })
     );
-    options.addEventListener('click', () => { more.open = false; });
+    window.bindServerProjectMenu(summary, options);
     more.append(summary, options);
     actions.append(
       command('업데이트', () => showDeployment(file), { disabled: pending, style: 'primary' }),
@@ -732,6 +738,7 @@ function drawServerHome(previous) {
     card.append(actions);
     return card;
   });
+  window.closeServerProjectMenu();
   $('server-file-list').replaceChildren(...cards);
   if (logProject) cards.find(card => card.dataset.project === logProject.id)?.append(logPanel);
   if (focusedAction && focusedLabel) cards.find(card => card.dataset.project === focusedAction)
@@ -1755,6 +1762,9 @@ function drawTiles() {
 
 let appearanceLabelAnimations = [];
 function drawAppearanceControl() {
+  const scale = state.uiScale || 100;
+  $('settings-ui-scale').value = scale;
+  $('settings-ui-scale-value').textContent = scale + '%';
   const toggle = $('settings-appearance');
   toggle.setAttribute('aria-checked', String(!state.lightMode));
   toggle.setAttribute('aria-label', '다크 모드');
@@ -4078,6 +4088,36 @@ $('settings-sync-remove').addEventListener('click', busy($('settings-sync-remove
   $('pick-remote').focus();
   toast('기본 동기화 등록을 해제했습니다. 파일은 유지됩니다.');
 }, error => notice('settings-error', error.message, true)));
+for (const [id, action] of [['settings-backup-export', 'export'], ['settings-backup-import', 'import'], ['usage-backup-import', 'import']]) {
+  $(id).addEventListener('click', busy($(id), async () => {
+    const result = await api.backupSettings(action);
+    if (!result) return;
+    if (result.state) {
+      editingUsage = false;
+      settingsOpen = false;
+      browserMode = null;
+      mailOpen = false;
+      servicePage = undefined;
+      apply(result.state, false);
+      selectNas(initialNasProfile(result.state));
+      toast('설정을 불러왔습니다. 사용할 계정에 로그인하세요.');
+    } else toast('런처 설정을 백업했습니다.');
+  }, error => toast(error.message)));
+}
+$('signin-cancel-nas').addEventListener('click', busy($('signin-cancel-nas'), async () => {
+  const next = await api.switchNas();
+  servicePage = undefined;
+  apply(next, false);
+  selectNas(initialNasProfile(next));
+  notice('login-error');
+}, error => notice('login-error', error.message, true)));
+const uiScaleControl = $('settings-ui-scale');
+uiScaleControl.addEventListener('input', () => {
+  $('settings-ui-scale-value').textContent = uiScaleControl.value + '%';
+});
+uiScaleControl.addEventListener('change', busy(uiScaleControl, async () => {
+  apply(await api.setPreference('uiScale', Number(uiScaleControl.value)));
+}, error => { drawSettings(); reportSettings(error); }));
 $('settings-appearance').addEventListener('click',busy($('settings-appearance'),async()=>{
   apply(await api.setPreference('lightMode',!state.lightMode));
   const toggle = $('settings-appearance');
