@@ -6,7 +6,7 @@ import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto
 import { execFileSync as exec } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
-const { manifestBytes, readManifest, sha256, installerName, parseTag } = require(path.resolve('src/updates/update-manifest'));
+const { manifestBytes, readManifest, sha256, installerName, parseTag } = require(path.resolve('scripts/lib/update-manifest.cjs'));
 
 const pkg = JSON.parse(await fs.readFile('package.json', 'utf8'));
 const publicKey = createPublicKey(await fs.readFile('.github/update-public-key.pem'));
@@ -73,12 +73,12 @@ async function verifyMetadata() {
   if (lock.version !== pkg.version || lock.packages?.['']?.version !== pkg.version) {
     throw Error('package-lock.json root versions do not match package.json.');
   }
-  const cargoToml = await fs.readFile('tauri-preview/Cargo.toml', 'utf8');
+  const cargoToml = await fs.readFile('src-tauri/Cargo.toml', 'utf8');
   const cargoMatch = cargoToml.match(/^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/mu);
   if (!cargoMatch || cargoMatch[1] !== pkg.version) {
-    throw Error(`tauri-preview/Cargo.toml version (${cargoMatch?.[1]}) does not match ${pkg.version}.`);
+    throw Error(`src-tauri/Cargo.toml version (${cargoMatch?.[1]}) does not match ${pkg.version}.`);
   }
-  const tauriConf = JSON.parse(await fs.readFile('tauri-preview/tauri.conf.json', 'utf8'));
+  const tauriConf = JSON.parse(await fs.readFile('src-tauri/tauri.conf.json', 'utf8'));
   const expectedTitle = 'sonac launcher · a' + pkg.releaseVersion;
   if (tauriConf.version !== pkg.version || tauriConf.app?.windows?.[0]?.title !== expectedTitle) {
     throw Error(`tauri.conf.json version/title must be ${pkg.version} / "${expectedTitle}".`);
@@ -92,8 +92,8 @@ async function verifyMetadata() {
 async function stagedConfigHash(target) {
   // Windows WiX staging embeds absolute paths on the runner, so hash the normalized
   // cross-platform identity fields rather than runner-local temp paths.
-  const baseConfig = JSON.parse(await fs.readFile('tauri-preview/tauri.conf.json', 'utf8'));
-  const upgradeConfig = JSON.parse(await fs.readFile('tauri-preview/tauri.upgrade.conf.json', 'utf8'));
+  const baseConfig = JSON.parse(await fs.readFile('src-tauri/tauri.conf.json', 'utf8'));
+  const upgradeConfig = JSON.parse(await fs.readFile('src-tauri/tauri.release.conf.json', 'utf8'));
   const normalized = {
     target,
     version: pkg.version,
@@ -120,9 +120,9 @@ function releaseAssetPaths() {
 async function prepareBundle(target, { signManifest }) {
   const privateKey = signManifest ? key() : null;
   const { expectedTitle } = await verifyMetadata();
-  const buildCfgRaw = await fs.readFile('tauri-preview/tauri.upgrade.build.json', 'utf8');
+  const buildCfgRaw = await fs.readFile('src-tauri/tauri.release.build.json', 'utf8');
   const config = {
-    ...JSON.parse(await fs.readFile('tauri-preview/tauri.conf.json', 'utf8')),
+    ...JSON.parse(await fs.readFile('src-tauri/tauri.conf.json', 'utf8')),
     ...JSON.parse(buildCfgRaw)
   };
   if (config.identifier !== 'kr.sonac.launcher' || config.version !== pkg.version || pkg.releaseVersion !== pkg.version) {
@@ -131,7 +131,7 @@ async function prepareBundle(target, { signManifest }) {
   if (config.app?.windows?.[0]?.title !== expectedTitle) throw Error('Window title version mismatch.');
   const extension = EXTENSIONS[target];
   if (!extension) throw Error('Unsupported target.');
-  const bundles = (await files('tauri-preview/target')).filter(file =>
+  const bundles = (await files('src-tauri/target')).filter(file =>
     file.endsWith(extension) &&
     file.includes(`${path.sep}bundle${path.sep}`) &&
     path.basename(file).includes('_' + pkg.version + '_') &&
@@ -171,7 +171,7 @@ async function prepareBundle(target, { signManifest }) {
     if (properties.UpgradeCode?.replace(/[{}]/gu, '').toUpperCase() !== '7C25AAD1-DC1E-585F-A96E-895F79498345') {
       throw Error('MSI must match the existing Electron upgrade family.');
     }
-    const binary = await fs.readFile('tauri-preview/target/x86_64-pc-windows-msvc/release/sonac launcher.exe');
+    const binary = await fs.readFile('src-tauri/target/x86_64-pc-windows-msvc/release/sonac launcher.exe');
     if (binary.readUInt16LE(binary.readUInt32LE(0x3c) + 4) !== 0x8664) throw Error('Windows binary must be x64.');
   } else {
     if (exec('dpkg-deb', ['-f', source, 'Version'], { encoding: 'utf8' }).trim() !== pkg.version ||

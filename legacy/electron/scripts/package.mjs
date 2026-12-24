@@ -11,7 +11,7 @@ import { flipFuses, FuseVersion, FuseV1Options } from '@electron/fuses';
 import { writeInstallerUI } from './windows-installer-ui.mjs';
 import { writeExecutableIcon, writeMsiSource, writeShortcutProperties, writeUninstallAction } from './windows-msi.mjs';
 import { macSigningConfiguration, signMacBundle, notarizeMacImage } from './mac-sign.mjs';
-import { createMacImage } from './mac-dmg.mjs';
+import { createMacImage } from '../../../scripts/mac-dmg.mjs';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -143,6 +143,7 @@ async function applicationArchive(key, updateRepository) {
   const source = path.join(work, 'source');
   await fs.mkdir(path.join(source, 'node_modules'), { recursive: true });
   await fs.cp(path.join(root, 'src'), path.join(source, 'src'), { recursive: true });
+  await fs.cp(path.resolve(root, '../../src/ui'), path.join(source, 'src/ui'), { recursive: true });
   await fs.rm(path.join(source, 'src', 'ui', 'assets', 'app.ico'));
   for (const name of ['saxes', 'xmlchars', 'undici', '@firebase/app', '@firebase/auth',
     '@firebase/component', '@firebase/logger', '@firebase/util', 'idb', 'tslib',
@@ -247,8 +248,7 @@ async function packageMac(extracted, archive, output) {
   await stageTerminal(resources);
   await fs.rm(path.join(resources, 'default_app.asar'), { force: true });
   await fs.rm(path.join(resources, 'electron.icns'), { force: true });
-  command('/usr/bin/sips', ['-s', 'format', 'icns', path.join(root, 'src', 'ui', 'assets', 'dock.png'),
-    '--out', path.join(resources, 'SonacLauncher.icns')]);
+  await fs.copyFile(path.join(root, '../../src/ui/assets/app.icns'), path.join(resources, 'SonacLauncher.icns'));
   await flipFuses(bundle, fuses);
   await signMacBundle(bundle, work, arch, signing, command);
   command('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle]);
@@ -278,7 +278,7 @@ async function packageLinux(extracted, archive, output) {
   const applications = path.join(stage, 'usr/share/applications');
   const icons = path.join(stage, 'usr/share/icons/hicolor/256x256/apps');
   await fs.mkdir(applications, { recursive: true }); await fs.mkdir(icons, { recursive: true });
-  await fs.copyFile(path.join(root, 'src/ui/assets/app.png'), path.join(icons, 'sonac-launcher.png'));
+  await fs.copyFile(path.join(root, '../../src/ui/assets/app.png'), path.join(icons, 'sonac-launcher.png'));
   await fs.writeFile(path.join(applications, 'sonac-launcher.desktop'),
     '[Desktop Entry]\nType=Application\nName=sonac launcher\nExec=/opt/sonac-launcher/sonac-launcher %U\nIcon=sonac-launcher\nTerminal=false\nCategories=Utility;Network;\n');
   await fs.mkdir(path.join(stage, 'DEBIAN'));
@@ -296,7 +296,7 @@ async function packageWindows(extracted, archive, output) {
   await fs.rm(path.join(resources, 'default_app.asar'), { force: true });
   const executable = path.join(extracted, appName + '.exe');
   await fs.rename(path.join(extracted, 'electron.exe'), executable);
-  const icon = path.join(root, 'src', 'ui', 'assets', 'app.ico');
+  const icon = path.join(root, '../../src/ui', 'assets', 'app.ico');
   await writeExecutableIcon(executable, icon);
   await flipFuses(executable, fuses);
   await fs.copyFile(icon, path.join(extracted, 'SonacLauncher.ico'));

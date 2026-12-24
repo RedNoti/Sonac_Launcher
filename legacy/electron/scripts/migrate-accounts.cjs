@@ -88,8 +88,8 @@ async function migrate() {
       const executable = process.env.SONAC_RUST_EXECUTABLE;
       const child = executable
         ? spawn(executable, ['--import-nas-accounts'], { stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true })
-        : spawn('cargo', ['run', '--locked', '--manifest-path', 'tauri-preview/Cargo.toml', '--', '--import-nas-accounts'],
-          { cwd: path.resolve(__dirname, '..'), stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true });
+        : spawn('cargo', ['run', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--', '--import-nas-accounts'],
+          { cwd: path.resolve(__dirname, '../../..'), stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true });
       child.once('error', () => reject(Error('Rust 계정 이전 도구를 실행할 수 없습니다.')));
       child.stdin.once('error', () => reject(Error('Rust 계정 이전 도구가 입력을 받지 못했습니다.')));
       child.once('exit', code => code === 0 ? resolve() : reject(Error('Rust 계정 이전이 완료되지 않았습니다.')));

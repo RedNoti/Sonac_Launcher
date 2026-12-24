@@ -6,7 +6,7 @@ import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
 const require=createRequire(import.meta.url);
 const {version,releaseVersion}=require(path.resolve('package.json'));
-const {parseTag,compareVersions}=require(path.resolve('src/updates/update-manifest'));
+const {parseTag,compareVersions}=require(path.resolve('scripts/lib/update-manifest.cjs'));
 const tag='a'+releaseVersion;
 const repository=process.env.GITHUB_REPOSITORY||'RedNoti/Sonac_Launcher';
 const isolatedHome=process.env.SONAC_ISOLATED_HOME==='1';
@@ -24,7 +24,7 @@ if(!parsedBaseline||compareVersions(parsedBaseline.version,releaseVersion)>=0){
   throw Error(`Unsupported upgrade test baseline ${baseline} for ${tag}.`);
 }
 const legacy=compareVersions(parsedBaseline.version,'0.6.0')<0;
-const nativeHelpers=await fs.readFile('tauri-preview/src/update_scripts.rs','utf8');
+const nativeHelpers=await fs.readFile('src-tauri/src/update_scripts.rs','utf8');
 const installerScript=name=>{
   const match=nativeHelpers.match(new RegExp('pub const '+name+': &str = r###"([\\s\\S]*?)"###;','u'));
   if(!match)throw Error('Missing native installer helper: '+name);

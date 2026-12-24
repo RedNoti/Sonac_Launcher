@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const repo = fileURLToPath(new URL('../../', import.meta.url));
+const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const binary = process.argv[2];
 const rounds = Number(process.argv[3] ?? 3);
 if (!binary || !Number.isInteger(rounds) || rounds < 1 || rounds > 10) {
@@ -17,11 +17,11 @@ if (!binary || !Number.isInteger(rounds) || rounds < 1 || rounds > 10) {
 async function run(runtime, round) {
   const work = await mkdtemp(path.join(tmpdir(), 'sonac-benchmark-'));
   const program = runtime === 'electron' ? require('electron') : path.resolve(binary);
-  const args = runtime === 'electron' ? [path.join(repo, 'scripts/tauri-benchmark/electron.cjs')] : [];
+  const args = runtime === 'electron' ? [path.join(repo, 'legacy/electron/scripts/benchmark/electron.cjs')] : [];
   const start = performance.now();
   const child = spawn(program, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, SONAC_BENCHMARK_WORK: work, SONAC_BENCHMARK_STAGE: path.join(repo, '.tauri-preview-ui') }
+    env: { ...process.env, SONAC_BENCHMARK_WORK: work, SONAC_BENCHMARK_STAGE: path.join(repo, '.tauri-ui') }
   });
   const events = {};
   let stderr = '';

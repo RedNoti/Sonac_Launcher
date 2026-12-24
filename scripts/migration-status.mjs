@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const read = name => readFile(fileURLToPath(new URL('../' + name, import.meta.url)), 'utf8');
 const [bridge, checklistText] = await Promise.all([
-  read('tauri-preview/nas-bridge.js'), read('tauri-preview/migration.json')
+  read('src-tauri/nas-bridge.js'), read('src-tauri/migration.json')
 ]);
 const checklist = JSON.parse(checklistText);
 const methods = checklist.requiredApis;

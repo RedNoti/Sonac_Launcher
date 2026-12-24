@@ -21,7 +21,7 @@ function run(command, args, cwd = root) {
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status || 1);
 }
-run(process.execPath, ['scripts/tauri-preview.mjs']);
-run(process.execPath, ['scripts/stage-rust-upgrade.mjs', artifact]);
+run(process.execPath, ['scripts/prepare-ui.mjs']);
+run(process.execPath, ['scripts/stage-release.mjs', artifact]);
 run(process.execPath, [path.join(root, 'node_modules/@tauri-apps/cli/tauri.js'), 'build', '--target', target,
-  '--bundles', bundle, '--config', 'tauri.upgrade.build.json'], path.join(root, 'tauri-preview'));
+  '--bundles', bundle, '--config', 'tauri.release.build.json'], path.join(root, 'src-tauri'));

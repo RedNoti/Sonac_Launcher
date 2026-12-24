@@ -50,7 +50,8 @@ if (tls.getCACertificates && tls.setDefaultCACertificates) {
 const page = origin + '/index.html';
 const terminalPage = 'sonac://terminal/terminal/terminal.html';
 const promptPage = 'sonac://prompt/dialogs/prompt.html';
-const iconPath = path.join(__dirname, 'ui', 'assets', 'app.png');
+const uiRoot = app.isPackaged ? path.join(__dirname, 'ui') : path.resolve(__dirname, '../../../src/ui');
+const iconPath = path.join(uiRoot, 'assets', 'app.png');
 let windowsIconPath;
 let windowsIcon;
 let windowsIconTimer;
@@ -386,7 +387,7 @@ function installTray() {
     return;
   }
   if (!tray) {
-    const trayImage = mac ? path.join(__dirname, 'ui', 'assets', 'tray.png') : iconPath;
+    const trayImage = mac ? path.join(uiRoot, 'assets', 'tray.png') : iconPath;
     const icon = nativeImage.createFromPath(trayImage).resize({ width: 18, height: 18 });
     if (mac) icon.setTemplateImage(true);
     tray = new Tray(icon);
@@ -3430,7 +3431,7 @@ if (!app.requestSingleInstanceLock()) {
       }, { role: 'windowMenu' }]);
       menuBarItem = menu.getMenuItemById('menu-bar-icon');
       Menu.setApplicationMenu(menu);
-      app.dock.setIcon(path.join(__dirname, 'ui', 'assets', 'dock.png'));
+      app.dock.setIcon(path.join(uiRoot, 'assets', 'dock.png'));
     }
     if (db.usageMode === 'server') void restoreServerSession().catch(() => {});
     else void restore().catch(() => {}).finally(() => {

@@ -114,18 +114,18 @@ try {
   // Reuse cargo target cache only via env CARGO_TARGET_DIR outside the source tree
   // if needed, keeping worktree spotless.
   run('npm', ['ci'], worktreeDir);
-  run(process.execPath, ['scripts/tauri-preview.mjs'], worktreeDir, { SONAC_FIREBASE_CONFIG: firebasePublicJson });
-  run(process.execPath, ['scripts/stage-rust-upgrade.mjs', 'mac-arm64'], worktreeDir);
-  run('cargo', ['test', '--locked', '--manifest-path', 'tauri-preview/Cargo.toml'], worktreeDir);
+  run(process.execPath, ['scripts/prepare-ui.mjs'], worktreeDir, { SONAC_FIREBASE_CONFIG: firebasePublicJson });
+  run(process.execPath, ['scripts/stage-release.mjs', 'mac-arm64'], worktreeDir);
+  run('cargo', ['test', '--locked', '--manifest-path', 'src-tauri/Cargo.toml'], worktreeDir);
   run(process.execPath, [
     path.join(worktreeDir, 'node_modules/@tauri-apps/cli/tauri.js'),
-    'build', '--target', 'aarch64-apple-darwin', '--bundles', 'dmg', '--config', 'tauri.upgrade.build.json'
-  ], path.join(worktreeDir, 'tauri-preview'));
+    'build', '--target', 'aarch64-apple-darwin', '--bundles', 'dmg', '--config', 'tauri.release.build.json'
+  ], path.join(worktreeDir, 'src-tauri'));
 
   // Run the current release/smoke scripts from mainRepo against the clean worktree
   // so both historical tags and future tags use the isolated local-Mac contract.
-  const releaseScript = path.join(mainRepo, 'scripts/rust-upgrade-release.mjs');
-  const smokeScript = path.join(mainRepo, 'scripts/rust-upgrade-smoke.mjs');
+  const releaseScript = path.join(mainRepo, 'scripts/release.mjs');
+  const smokeScript = path.join(mainRepo, 'scripts/installer-smoke.mjs');
   run(process.execPath, [releaseScript, 'prepare-unsigned', 'mac-arm64'], worktreeDir);
   run(process.execPath, [smokeScript], worktreeDir, { SONAC_ISOLATED_HOME: '1' });
   run(process.execPath, [releaseScript, 'mark-verified', 'mac-arm64'], worktreeDir);

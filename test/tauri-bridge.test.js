@@ -23,7 +23,7 @@ function bridge(invoke, listen) {
   const window = { __TAURI__: { core: { invoke, Channel: class { constructor(callback) { this.receive = callback; } } } } };
   if (listen) window.__TAURI__.event = { listen };
   const context = vm.createContext({ window, document, navigator: { platform: 'MacIntel', userAgent: 'Mac' }, crypto: require('node:crypto') });
-  vm.runInContext(fs.readFileSync('tauri-preview/nas-bridge.js', 'utf8'), context);
+  vm.runInContext(fs.readFileSync('src-tauri/nas-bridge.js', 'utf8'), context);
   return { api: window.launcher, window, frames, restored: () => restored };
 }
 
@@ -113,7 +113,7 @@ test('the embedded terminal uses the parent native IPC channel', async () => {
   };
   const window = { parent };
   const document = { body: { dataset: {} } };
-  vm.runInNewContext(fs.readFileSync('tauri-preview/terminal-bridge.js', 'utf8'), { window, document });
+  vm.runInNewContext(fs.readFileSync('src-tauri/terminal-bridge.js', 'utf8'), { window, document });
   window.terminal.onData(value => { receive = value.data; });
   await window.terminal.start(1, 80, 24);
   await window.terminal.home();

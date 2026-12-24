@@ -4614,7 +4614,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "sonac-tauri-preview"
+name = "sonac-launcher"
 version = "0.6.8"
 dependencies = [
  "async-stream",

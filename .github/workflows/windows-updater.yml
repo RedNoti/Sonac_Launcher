@@ -18,16 +18,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: tauri-preview
+          workspaces: src-tauri
           cache-on-failure: true
       - run: npm ci
-      - run: node scripts/tauri-preview.mjs
+      - run: node scripts/prepare-ui.mjs
       - name: Verify production helper launch flags and Unicode paths
-        run: cargo test --locked --manifest-path tauri-preview/Cargo.toml --lib windows_hidden_helper -- --nocapture
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib windows_hidden_helper -- --nocapture
       - name: Verify MSI upgrade and automatic relaunch with the updated helper
         env:
           GH_TOKEN: ${{ github.token }}
           SONAC_UPGRADE_BASELINE: a0.6.3
         run: |
           gh release download a0.6.4 --repo "$env:GITHUB_REPOSITORY" --pattern '*win-x64.msi' --dir dist
-          node scripts/rust-upgrade-smoke.mjs
+          node scripts/installer-smoke.mjs

@@ -1,10 +1,10 @@
 # Sonac Launcher Rust 이전 인계
 
-기존 화면과 조작 흐름은 `src/ui`에서 유지한다. Tauri 브리지가 화면의 요청과 진행 이벤트를 연결하고, Rust가 NAS, 파일 전송, 동기화, 계정, 미디어, 메일, 터미널, AI, 서버 관리와 업데이트를 처리한다. 새 실행 기능은 `tauri-preview/src`에 구현한다.
+기존 화면과 조작 흐름은 `src/ui`에서 유지한다. Tauri 브리지가 화면의 요청과 진행 이벤트를 연결하고, Rust가 NAS, 파일 전송, 동기화, 계정, 미디어, 메일, 터미널, AI, 서버 관리와 업데이트를 처리한다. 새 실행 기능은 `src-tauri/src`에 구현한다.
 
 - `npm start`는 기존 화면을 준비하고 Rust 개발 앱을 시작한다. `npm run build`는 현재 운영체제용 Tauri 설치 파일을 만든다. GitHub Actions의 Rust 릴리스 경로는 Windows x64 MSI, Apple Silicon DMG, Linux x64 DEB를 각 운영체제에서 만든다.
-- Rust 설정 로더는 기존 Electron 설정에서 NAS 프로필과 작업 영역, 앱 환경 설정을 가져온다. OS에 저장한 인증 정보의 이전은 기존 사용자 계정에서 `npm run migrate:rust-accounts`로 한 번 실행한다. 설치 앱의 저장소에 넣으려면 `SONAC_RUST_EXECUTABLE`에 대상 설치 앱의 실행 파일을 지정한다. 이 도구는 기존 Electron 암호화 자료를 읽고 파이프로 Rust에 전달한다.
-- 예전 Electron 소스는 암호화된 계정 이전과 기존 동작을 비교할 때 필요하다. 정상 실행 경로는 Rust이며 `npm run start:legacy`로 예전 실행 경로에 접근할 수 있다.
+- Rust 설정 로더는 기존 Electron 설정에서 NAS 프로필과 작업 영역, 앱 환경 설정을 가져온다. OS에 저장한 인증 정보의 이전은 기존 사용자 계정에서 `npm run migrate:accounts`로 한 번 실행한다. 설치 앱의 저장소에 넣으려면 `SONAC_RUST_EXECUTABLE`에 대상 설치 앱의 실행 파일을 지정한다. 이 도구는 기존 Electron 암호화 자료를 읽고 파이프로 Rust에 전달한다.
+- 예전 Electron 소스는 암호화된 계정 이전과 기존 동작을 비교할 때 필요하다. 정상 실행 경로는 Rust이며 `npm run start --prefix legacy/electron`로 예전 실행 경로에 접근할 수 있다.
 
 이번 변경분의 빌드, 테스트, 실제 계정 이전과 배포는 수행하지 않았다. 아래 항목은 Gemini가 이어받을 때 살펴볼 동작 차이다.
 

@@ -16,7 +16,7 @@ for (const [selection, expected] of [
   test('first-run '+selection.join('+')+' includes the correct account steps and tutorials', async () => {
     const inputs = [{id:'name'}, {id:'url'}];
     const slots = { 'nas-name-label':inputs[0], 'address-label':inputs[1], 'usage-address-slot':{ append(...values) { this.fields=values; } } };
-    const context = vm.createContext({usageStep:0,usageConnection:undefined,
+    const context = vm.createContext({usageStep:0,usageConnection:undefined,loginMode:'register',
       selectedUsageFeatures:()=>selection, $:id=>slots[id], placeUsageAccount(){},
       async moveUsageStep(step) { context.usageStep=step; }
     });

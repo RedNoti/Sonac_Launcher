@@ -15,10 +15,10 @@ const http = require('node:http');
 test('Rust conflict prompt remains operable above an existing modal and restores it after answering', { skip: !chrome, timeout: 40000 }, async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'sonac-rust-prompt-'));
   const files = new Map([
-    ['/nas-bridge.js', 'tauri-preview/nas-bridge.js'],
-    ['/prompt-host.css', 'tauri-preview/prompt-host.css'],
+    ['/nas-bridge.js', 'src-tauri/nas-bridge.js'],
+    ['/prompt-host.css', 'src-tauri/prompt-host.css'],
     ['/dialogs/prompt.js', 'src/ui/dialogs/prompt.js'],
-    ['/dialogs/prompt-bridge.js', 'tauri-preview/prompt-bridge.js'],
+    ['/dialogs/prompt-bridge.js', 'src-tauri/prompt-bridge.js'],
     ['/shared/theme.js', 'src/ui/shared/theme.js'],
     ['/shared/ui-feedback.js', 'src/ui/shared/ui-feedback.js'],
     ['/styles/style.css', 'src/ui/styles/style.css']

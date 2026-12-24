@@ -97,3 +97,26 @@ macOS에서 신뢰할 수 있는 테스트용 빌드가 차단되면 최초 실�
   Android·iOS 설치 앱은 현재 제공하지 않습니다.
 
 <br>
+
+## 개발 및 프로젝트 구조
+
+앱의 실행부는 **Rust/Tauri**, 화면은 **HTML/CSS/JavaScript**입니다.
+
+| 경로 | 용도 |
+| --- | --- |
+| `src-tauri/` | 현재 앱의 Rust 실행부·네이티브 설정·브리지 |
+| `src/ui/` | 실제로 사용하는 화면·스타일·입력 처리 |
+| `scripts/` | UI 준비·설치 패키징·릴리스 검증·서명 도구 |
+| `test/` | 현재 화면·브리지·릴리스 호환성 테스트 |
+| `legacy/electron/` | 이전 Electron 소스·전용 테스트·일회성 계정 이전 도구 |
+| `.tauri-ui/` | 생성된 UI 파일. 소스가 아니며 Git에서 제외 |
+
+```sh
+npm ci
+npm start
+npm run check
+npm test
+npm run test:rust
+```
+
+Node는 UI 준비와 빌드·검증 도구에 사용하며, 설치 앱에는 Node 실행부나 사이드카를 넣지 않습니다. `npm run build`는 현재 OS의 설치 파일을 만듭니다. 정식 배포는 [릴리스 워크플로](.github/workflows/release.yml)와 [네이티브 빌드 안내](src-tauri/README.md)를 따릅니다. 기존 저장 계정 이전은 [보관 도구 안내](legacy/electron/README.md)를 참고하세요.

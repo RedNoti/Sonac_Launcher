@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const origin = 'sonac://app';
-const ui = path.join(__dirname, '..', 'ui');
+const ui = __dirname.includes('app.asar') ? path.join(__dirname, '..', 'ui') : path.resolve(__dirname, '../../../../src/ui');
 const dependencies = path.join(__dirname, '..', '..', 'node_modules');
 const files = {
   'index.html': 'text/html; charset=utf-8',

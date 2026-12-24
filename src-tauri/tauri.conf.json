@@ -3,7 +3,7 @@
   "version": "0.6.8",
   "identifier": "kr.sonac.launcher.preview",
   "build": {
-    "frontendDist": "../.tauri-preview-ui"
+    "frontendDist": "../.tauri-ui"
   },
   "app": {
     "withGlobalTauri": true,
@@ -21,8 +21,9 @@
   "bundle": {
     "active": true,
     "icon": [
-      "../src/ui/assets/app.png",
-      "../src/ui/assets/app.ico"
+      "../src/ui/assets/dock.png",
+      "../src/ui/assets/app.ico",
+      "../src/ui/assets/app.icns"
     ],
     "targets": [
       "msi",
