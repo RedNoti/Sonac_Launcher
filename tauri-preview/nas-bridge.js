@@ -12,6 +12,9 @@
     catch (error) { throw error instanceof Error ? error : new Error(String(error)); }
   };
   let stateListener, transferListener, syncListener, aiTextListener, aiPhaseListener;
+  let stateEventsReady = Promise.resolve();
+  let stateRevision = 0;
+  let latestState;
   function mediaValue(value) {
     const cover = value?.metadata?.cover || value?.cover;
     if (cover?.bytes) cover.bytes = Uint8Array.from(cover.bytes);
@@ -102,7 +105,12 @@
   window.launcher = new Proxy({
     platform,
     nativeTitlebar: true,
-    state: () => call('nas_state'),
+    state: async () => {
+      await stateEventsReady;
+      const revision = stateRevision;
+      const value = await call('nas_state');
+      return stateRevision === revision ? value : latestState;
+    },
     mailState: id => mail('state', { id }),
     mailTest: input => mail('test', input),
     mailAdd: (ticket, editingId) => mail('add', { ticket, editingId }),
@@ -186,7 +194,13 @@
     githubTrack: (repository, track) => github('track', { repository, track }),
     onState(listener) {
       stateListener = listener;
-      if (window.__TAURI__.event?.listen) void window.__TAURI__.event.listen('launcher-state', event => stateListener?.(event.payload));
+      if (window.__TAURI__.event?.listen) {
+        stateEventsReady = window.__TAURI__.event.listen('launcher-state', event => {
+          latestState = event.payload;
+          stateRevision += 1;
+          stateListener?.(event.payload);
+        });
+      }
     },
     onSyncProgress(listener) {
       syncListener = listener;

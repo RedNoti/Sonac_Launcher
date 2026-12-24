@@ -78,7 +78,7 @@ pub async fn firebase_login(app:AppHandle,state:State<'_,NasState>,input:Value)-
     }else{
         let old=data["firebaseAccount"]["credentialId"].as_str().map(str::to_owned);data.as_object_mut().unwrap().remove("firebaseAccount");settings::write(&app,&data)?;if let Some(old)=old{let _=credentials::account_remove(&old);}
     }
-    *state.settings.lock().await=Some(data);*guard=Some(next);drop(guard);super::server::resume(&app,&state).await?;super::nas_state(app,state).await
+    *state.settings.lock().await=Some(data);*guard=Some(next);drop(guard);state.startup_errors.lock().await.1=None;super::server::resume(&app,&state).await?;super::nas_state(app,state).await
 }
 #[tauri::command]
 pub async fn firebase_restore(app:AppHandle,state:State<'_,NasState>)->Result<Value>{
@@ -89,7 +89,7 @@ pub async fn firebase_restore(app:AppHandle,state:State<'_,NasState>)->Result<Va
             saved.expires_at=0;*state.auth.current.lock().await=Some(saved);
             if let Err(error)=token(&app,&state).await{*state.auth.current.lock().await=None;return Err(error);}
         }}
-    }super::server::resume(&app,&state).await?;super::nas_state(app,state).await
+    }state.startup_errors.lock().await.1=None;super::server::resume(&app,&state).await?;super::nas_state(app,state).await
 }
 #[tauri::command]
 pub async fn firebase_logout(app:AppHandle,state:State<'_,NasState>,forget:bool)->Result<Value>{

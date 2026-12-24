@@ -51,34 +51,50 @@ pub(super) fn due(
     schedule["mode"] != "time" || minute >= parse_time(schedule["time"].as_str().unwrap_or("09:00")).unwrap_or(540)
 }
 
+pub(super) fn auto_login_profile(data: &Value) -> Option<Value> {
+    if data["autoLoginPaused"] == true { return None; }
+    data["profiles"].as_array()?.iter()
+        .find(|row| row["id"] == data["activeProfile"] && row["saved"] == true).cloned()
+}
+
+async fn restore_nas(app: &AppHandle, state: &State<'_, NasState>) {
+    let result: Result<()> = async {
+        let data = app_settings(app, state).await?;
+        if state.current.lock().await.is_some() { return Ok(()); }
+        if let Some(profile) = auto_login_profile(&data) {
+            let input = LoginInput {
+                provider: profile["provider"].as_str().unwrap_or("synology").into(),
+                url: profile["url"].as_str().unwrap_or_default().into(),
+                name: profile["name"].as_str().unwrap_or("NAS").into(),
+                user: profile["user"].as_str().unwrap_or_default().into(),
+                password: String::new(), otp: String::new(),
+                pin: profile["pin"].as_str().unwrap_or_default().into(),
+                edit_id: None, remember: true,
+            };
+            super::nas_login_auto(app.clone(), (*state).clone(), input).await?;
+        }
+        Ok(())
+    }.await;
+    if !state.auto_login_cancelled.load(Ordering::Acquire) {
+        state.startup_errors.lock().await.0 = result.err();
+    }
+    state.nas_restore_finished.store(true, Ordering::Release);
+    server::publish(app).await;
+}
+
+async fn restore_auth(app: &AppHandle, state: &State<'_, NasState>) {
+    let result = auth::firebase_restore(app.clone(), (*state).clone()).await;
+    state.startup_errors.lock().await.1 = result.err();
+    state.auth_restore_finished.store(true, Ordering::Release);
+    server::publish(app).await;
+}
+
 pub(crate) fn schedule(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let state = app.state::<NasState>();
         state.background_started.get_or_init(std::time::Instant::now);
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        let _ = auth::firebase_restore(app.clone(), state.clone()).await;
-        if state.current.lock().await.is_none() {
-            if let Ok(data) = app_settings(&app, &state).await {
-                if data["autoLoginPaused"] != true && !state.auto_login_cancelled.load(Ordering::Acquire) {
-                    let profile = data["profiles"].as_array().and_then(|rows| rows.iter()
-                        .find(|row| row["id"] == data["activeProfile"] && row["saved"] == true)).cloned();
-                    if let Some(profile) = profile {
-                        let input = LoginInput {
-                            provider: profile["provider"].as_str().unwrap_or("synology").into(),
-                            url: profile["url"].as_str().unwrap_or_default().into(),
-                            name: profile["name"].as_str().unwrap_or("NAS").into(),
-                            user: profile["user"].as_str().unwrap_or_default().into(),
-                            password: String::new(), otp: String::new(),
-                            pin: profile["pin"].as_str().unwrap_or_default().into(),
-                            edit_id: None,
-                            remember: true,
-                        };
-                        let _ = super::nas_login_auto(app.clone(), state.clone(), input).await;
-                    }
-                }
-            }
-        }
-        server::publish(&app).await;
+        // NAS startup must not wait for Firebase networking or server processes.
+        tokio::join!(restore_nas(&app, &state), restore_auth(&app, &state));
         loop {
             tokio::time::sleep(Duration::from_secs(30)).await;
             let state = app.state::<NasState>();
@@ -103,6 +119,21 @@ pub(crate) fn schedule(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn startup_uses_only_the_active_remembered_nas_unless_paused() {
+        let mut data = json!({"profiles":[
+            {"id":"first","saved":true}, {"id":"last-used","saved":true}
+        ],"activeProfile":"last-used"});
+        assert_eq!(auto_login_profile(&data).unwrap()["id"], "last-used");
+        data["autoLoginPaused"] = json!(true);
+        assert!(auto_login_profile(&data).is_none());
+        data["autoLoginPaused"] = json!(false);
+        data["profiles"][1]["saved"] = json!(false);
+        assert!(auto_login_profile(&data).is_none());
+        data["activeProfile"] = json!("removed");
+        assert!(auto_login_profile(&data).is_none());
+    }
+
     #[test]
     fn daily_sync_survives_relaunch_and_interval_waits_after_startup() {
         let job = json!({"automatic":true,"last":{"checkedAt":1000,"lastSuccessfulDate":"2026-12-23","errors":0}});

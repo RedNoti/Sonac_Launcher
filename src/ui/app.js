@@ -138,6 +138,22 @@ function busy(node, action, report = error => toast(error.message)) {
   };
 }
 
+function initialNasProfile(value) {
+  const profiles = value.nasProfiles || [];
+  return profiles.find(profile => profile.id === value.activeProfile) ||
+    profiles.find(profile => profile.url === value.profile?.url && profile.user === value.profile?.user) ||
+    profiles[0];
+}
+
+function signinProgress(value) {
+  if (updateRequested || value.applyingUpdate) return '업데이트 중…';
+  if (value.nasRestoring) return 'NAS 자동 로그인 중…';
+  if (loginPending || value.connecting) return 'NAS 로그인 중…';
+  if (value.serverRestoring) return '서버 업데이터 자동 로그인 중…';
+  if (serverLoginPending) return '로그인 중…';
+  return '';
+}
+
 let loginMode = 'register';
 let serverLoginPending = false;
 let servicePage;
@@ -208,7 +224,7 @@ function drawConnectionForm() {
   const setupAccount = usageStep === 2 && usageConnection;
   const server = setupAccount ? usageConnection === 'server' : servicePage === 'server';
   const serverOnly = !setupAccount && state.usageMode === 'server';
-  const showStatus = serverOnly && !server;
+  const showStatus = serverOnly && !server && !signinProgress(state);
   $('signin').dataset.nasConfiguring = String(!server && !serverOnly && loginMode !== 'login');
   $('connection-card').hidden = showStatus;
   $('signin-service-status').hidden = !showStatus;
@@ -219,7 +235,7 @@ function drawConnectionForm() {
   $('server-login-submit').disabled = serverLoginPending || !!state?.serverRestoring ||
     updateRequested || !!state?.applyingUpdate;
   $('server-login-back').hidden = !!setupAccount;
-  $('login-title').textContent = server ? '서버 업데이터 로그인' : loginMode === 'edit' ? 'NAS 연결 수정' :
+  $('login-title').textContent = !state.connected && signinProgress(state) ? signinProgress(state) : server ? '서버 업데이터 로그인' : loginMode === 'edit' ? 'NAS 연결 수정' :
     selectedNas ? selectedNas.name || new URL(selectedNas.url).host : 'Synology NAS 등록';
 }
 
@@ -286,9 +302,8 @@ function drawNasProfiles() {
 }
 
 function drawSigninLoading() {
-  const updating = !state.connected && (updateRequested || state.applyingUpdate);
-  const busy = updating || (!state.connected && (serverLoginPending || state.serverRestoring || loginPending || state.connecting));
-  const message = updating ? '업데이트 중…' : state.serverRestoring ? '서버 업데이터 로그인 복원 중…' : '로그인 중…';
+  const message = signinProgress(state);
+  const busy = !state.connected && !!message;
   const loadingStatus = $('signin-loading-status');
   if (busy && loadingStatus.textContent !== message) loadingStatus.textContent = message;
   $('signin-update').inert = busy;
@@ -395,6 +410,7 @@ async function goUsageStage(stage) {
   usageConnection = stage === 'server' ? 'server' : ['nas-address','nas-account'].includes(stage) ? 'nas' : undefined;
   const index = ({welcome:0,purpose:1,server:2,'nas-address':4,'nas-account':2,apps:5,notice:6,done:3})[stage];
   if (stage === 'nas-address') {
+    if (loginMode !== 'register') selectNas(undefined);
     placeUsageAccount(false);
     $('usage-address-slot').append($('nas-name-label'), $('address-label'));
   }
@@ -1539,6 +1555,9 @@ function apply(next, animate = true) {
   $('server-mail').hidden=!features.includes('mail');
   $('signin-mail').hidden=!features.includes('mail')||features.includes('nas');
   $('signin-server').hidden=!features.includes('server');
+  if (state.usageMode === 'server' && state.serverUpdaterAccount && !previous?.serverUpdaterAccount) {
+    servicePage = 'server';
+  }
   if (!previous && state.usageMode === 'both' && state.serverUpdaterAccount) {
     servicePage = 'server';
   }
@@ -1578,8 +1597,7 @@ function apply(next, animate = true) {
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   }
   if ((!previous && !state.serverUpdaterAccount) || (previous?.connected && !state.connected)) {
-    const profile = state.nasProfiles?.find(item => item.url === state.profile?.url && item.user === state.profile?.user);
-    selectNas(profile);
+    selectNas(initialNasProfile(state));
   } else if (!state.connected && JSON.stringify(previous?.nasProfiles) !== JSON.stringify(state.nasProfiles)) {
     if (selectedNas) {
       const updated = state.nasProfiles?.find(item => item.id === selectedNas.id);

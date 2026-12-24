@@ -105,7 +105,7 @@
     </section>
     <section id="connection-card" class="login-card" aria-labelledby="login-title">
       <header class="signin-heading">
-        <h2 id="login-title" tabindex="-1">Synology NAS 등록</h2>
+        <h2 id="login-title" tabindex="-1">앱을 시작하는 중…</h2>
         <div id="nas-actions" class="signin-heading-actions" hidden>
           <button type="button" id="nas-edit" class="account-button" aria-label="NAS 연결 수정" title="NAS 연결 수정"></button>
           <button type="button" id="nas-delete" class="account-button danger" aria-label="NAS 연결 삭제" title="NAS 연결 삭제"></button>
@@ -114,10 +114,10 @@
       <div class="signin-form-area">
         <form id="login-form" inert>
           <label id="nas-name-label">NAS 이름
-            <input name="name" placeholder="예: 작업실 NAS" maxlength="48" required>
+            <input name="name" form="login-form" placeholder="예: 작업실 NAS" maxlength="48" required>
           </label>
           <label id="address-label">DSM 주소 또는 QuickConnect 주소
-            <input name="url" inputmode="url" placeholder="nas.example.com:5001" required spellcheck="false">
+            <input name="url" form="login-form" inputmode="url" placeholder="nas.example.com:5001" required spellcheck="false">
           </label>
           <label>사용자 이름
             <input name="user" autocomplete="username" required spellcheck="false">

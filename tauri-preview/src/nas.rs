@@ -47,6 +47,10 @@ pub struct NasState {
     upload_retries: Mutex<std::collections::HashMap<String,transfers::UploadRetry>>,
     sync_running: AtomicBool,
     auto_login_cancelled: AtomicBool,
+    nas_restore_finished: AtomicBool,
+    auth_restore_finished: AtomicBool,
+    startup_errors: Mutex<(Option<String>, Option<String>)>,
+    login_operation: Mutex<()>,
     background_started: std::sync::OnceLock<std::time::Instant>,
     desktop: desktop::DesktopState,
     updater: updater::UpdateState,
@@ -498,7 +502,7 @@ fn snapshot(session: Option<&NasSession>, data: &Value) -> Value {
     });
     let mut state = json!({
         "versionLabel":format!("a{}",option_env!("SONAC_RELEASE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))),"packaged":!cfg!(debug_assertions), "usageMode": data["usageMode"], "usageFeatures": features,
-        "connected": session.is_some(), "nasProfiles": data["profiles"], "runningAreas": [],
+        "connected": session.is_some(), "nasProfiles": data["profiles"], "activeProfile": data["activeProfile"], "runningAreas": [],
         "lightMode": data["lightMode"] == true, "skipFileConfirmations": data["skipFileConfirmations"] == true,
         "syncConflictPolicy": data["syncConflictPolicy"],
         "extractInPlace": data["extractInPlace"] == true,
@@ -585,8 +589,24 @@ pub async fn nas_state(app: AppHandle, state: State<'_, NasState>) -> Result<Val
     let mut value = snapshot(state.current.lock().await.as_deref(), &settings);
     value["terminalOpen"] = json!(app.state::<crate::terminal::TerminalState>().is_open());
     value["syncSchedule"] = settings.get("syncSchedule").cloned().unwrap_or_else(|| json!({"mode":"daily","time":"09:00"}));
-    auth::enrich(&state, &mut value).await;
-    server::enrich(&app, &state, &mut value).await?;
+    let nas_restoring = !state.nas_restore_finished.load(Ordering::Acquire)
+        && background::auto_login_profile(&settings).is_some()
+        && !state.auto_login_cancelled.load(Ordering::Acquire);
+    let auth_restoring = !state.auth_restore_finished.load(Ordering::Acquire)
+        && settings["firebaseAccount"]["credentialId"].is_string();
+    value["nasRestoring"] = json!(nas_restoring && value["connected"] != true);
+    value["serverRestoring"] = json!(auth_restoring);
+    value["serverRemembered"] = json!(settings["firebaseAccount"]["credentialId"].is_string());
+    // Refresh holds the auth mutex during HTTPS. State must stay readable while
+    // startup authentication is pending, without exposing an unverified session.
+    if !auth_restoring {
+        auth::enrich(&state, &mut value).await;
+        server::enrich(&app, &state, &mut value).await?;
+    }
+    let errors = state.startup_errors.lock().await;
+    if let Some(error) = &errors.0 { value["loginError"] = json!(error); }
+    value["serverAuthError"] = json!(errors.1);
+    drop(errors);
     value["aiUsage"] = state.ai.usage.lock().await.clone();
     value["update"] = state.updater.view.lock().await.clone();
     value["launchAtLogin"] = settings["launchAtLogin"].clone();
@@ -683,14 +703,17 @@ async fn nas_login_inner(
     if is_auto && state.auto_login_cancelled.load(Ordering::Acquire) {
         return Err("자동 로그인이 취소됐습니다.".into());
     }
+    let _operation = state.login_operation.lock().await;
     let existing_settings = app_settings(app, state).await?;
-    let mut current = state.current.lock().await;
+    let current = state.current.lock().await;
     if is_auto && state.auto_login_cancelled.load(Ordering::Acquire) {
         return Err("자동 로그인이 취소됐습니다.".into());
     }
     if current.is_some() {
         return Err("다른 NAS에 연결하기 전에 로그아웃하세요.".into());
     }
+    drop(current);
+    state.startup_errors.lock().await.0 = None;
     let url = if input.provider == "webdav" {
         dav::endpoint(&input.url)?.to_string()
     } else {
@@ -740,6 +763,10 @@ async fn nas_login_inner(
             *cached = capabilities;
         }
     }
+    if is_auto && state.auto_login_cancelled.load(Ordering::Acquire) {
+        let _ = session.logout().await;
+        return Err("자동 로그인이 취소됐습니다.".into());
+    }
     let saved = if input.remember {
         secret.device_id = session.device_id.clone();
         let key = id.clone();
@@ -756,6 +783,14 @@ async fn nas_login_inner(
     } else {
         false
     };
+    // Match logout's current -> settings lock order, but keep networking outside
+    // the current-session lock so startup state requests remain responsive.
+    let mut current = state.current.lock().await;
+    if is_auto && state.auto_login_cancelled.load(Ordering::Acquire) {
+        drop(current);
+        let _ = session.logout().await;
+        return Err("자동 로그인이 취소됐습니다.".into());
+    }
     let mut data = state.settings.lock().await;
     let mut updated = data.as_ref().ok_or("설정을 불러오세요.")?.clone();
     if let Err(error) = apply_profile_login(

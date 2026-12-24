@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function bridge(invoke) {
+function bridge(invoke, listen) {
   const frames = [];
   let restored = false;
   const document = {
@@ -21,6 +21,7 @@ function bridge(invoke) {
     body: { append(host) { assert.equal(host.className, 'rust-prompt-host'); } }
   };
   const window = { __TAURI__: { core: { invoke, Channel: class { constructor(callback) { this.receive = callback; } } } } };
+  if (listen) window.__TAURI__.event = { listen };
   const context = vm.createContext({ window, document, navigator: { platform: 'MacIntel', userAgent: 'Mac' }, crypto: require('node:crypto') });
   vm.runInContext(fs.readFileSync('tauri-preview/nas-bridge.js', 'utf8'), context);
   return { api: window.launcher, window, frames, restored: () => restored };
@@ -137,4 +138,50 @@ test('switchNas pauses auto login and removeNas invokes nas_remove_profile', asy
   await page.api.removeNas('nas-id-2');
   assert.equal(calls[1][0], 'nas_remove_profile');
   assert.equal(calls[1][1].id, 'nas-id-2');
+});
+
+
+test('initial Rust state waits for event registration so startup completion cannot be missed', async () => {
+  let subscribe;
+  let receive;
+  const requests = [];
+  const page = bridge(async command => {
+    requests.push(command);
+    return { connected: false, nasRestoring: true };
+  }, (name, listener) => {
+    if (name !== 'launcher-state') return Promise.resolve(() => {});
+    assert.equal(name, 'launcher-state');
+    receive = listener;
+    return new Promise(resolve => { subscribe = resolve; });
+  });
+  const observed = [];
+  page.api.onState(value => observed.push(value));
+  const initial = page.api.state();
+  await Promise.resolve();
+  assert.deepEqual(requests, []);
+  subscribe(() => {});
+  assert.equal((await initial).nasRestoring, true);
+  receive({ payload: { connected: true, nasRestoring: false } });
+  assert.equal(observed.at(-1).connected, true);
+});
+
+
+test('a delayed initial snapshot cannot overwrite a completed automatic login event', async () => {
+  let started;
+  const requested = new Promise(resolve => { started = resolve; });
+  let finish;
+  let receive;
+  const page = bridge(command => {
+    assert.equal(command, 'nas_state');
+    return new Promise(resolve => { finish = resolve; started(); });
+  }, (name, listener) => {
+    if (name === 'launcher-state') receive = listener;
+    return Promise.resolve(() => {});
+  });
+  page.api.onState(() => {});
+  const initial = page.api.state();
+  await requested;
+  receive({ payload: { connected: true, nasRestoring: false } });
+  finish({ connected: false, nasRestoring: true });
+  assert.equal((await initial).connected, true);
 });
