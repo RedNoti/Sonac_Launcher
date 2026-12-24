@@ -8,7 +8,7 @@ const LOGS: &str = "SYNO.Core.SyslogClient.Log";
 
 async fn discover(session: &NasSession) -> Result<Value> {
     let names = [IDENTITY, USER, RESOURCES, STORAGE, LOGS].join(",");
-    let response = session
+    let request = session
         .client
         .get(
             session
@@ -21,7 +21,8 @@ async fn discover(session: &NasSession) -> Result<Value> {
             ("version", "1"),
             ("method", "query"),
             ("query", &names),
-        ])
+        ]);
+    let response = session.authenticated_request(request)
         .send()
         .await
         .map_err(network_error)?;

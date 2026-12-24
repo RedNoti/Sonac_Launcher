@@ -204,12 +204,11 @@ impl NasSession {
         if let Some(token) = &self.token {
             fields.push(("SynoToken", token));
         }
-        let response = self
-            .client
+        let request = self.client
             .post(api.url.clone())
-            .header(header::COOKIE, &self.cookie)
             .timeout(Duration::from_secs(3600))
-            .form(&fields)
+            .form(&fields);
+        let response = self.authenticated_request(request)
             .send()
             .await
             .map_err(network_error)?;
@@ -286,12 +285,11 @@ impl NasSession {
             body = body.text("SynoToken", token.clone());
         }
         progress(channel, "upload", name, 0, Some(info.len()), index, false);
-        let response = self
-            .client
+        let request = self.client
             .post(api.url.clone())
-            .header(header::COOKIE, &self.cookie)
             .timeout(Duration::from_secs(3600))
-            .multipart(body.part("file", part))
+            .multipart(body.part("file", part));
+        let response = self.authenticated_request(request)
             .send()
             .await
             .map_err(network_error)?;

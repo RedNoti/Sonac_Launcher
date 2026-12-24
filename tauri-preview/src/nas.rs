@@ -239,6 +239,14 @@ fn valid_session_id(id: &str) -> bool {
 }
 
 impl NasSession {
+    fn authenticated_request(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        let request = request.header(header::COOKIE, &self.cookie);
+        match &self.token {
+            Some(token) => request.header("X-SYNO-TOKEN", token),
+            None => request,
+        }
+    }
+
     fn id(&self)->String {settings::storage_profile_id(&self.provider,&self.profile_url,&self.user)}
     async fn create_folder(&self,folder:&str,name:&str)->Result<()> {if let Some(dav)=&self.dav{return dav.mkdir(folder,name).await;}let api=self.mkdir.as_ref().ok_or("폴더 만들기 API를 사용할 수 없습니다.")?;self.request(api,"create",&[("folder_path",&json!([folder]).to_string()),("name",&json!([name]).to_string())]).await?;Ok(())}
     async fn login(input: &LoginInput, secret: &credentials::NasSecret) -> Result<Self> {
@@ -404,11 +412,10 @@ impl NasSession {
             form.push(("SynoToken", token));
         }
         form.extend_from_slice(fields);
-        let response = self
-            .client
+        let request = self.client
             .post(self.origin.join(api.url.path()).map_err(|_| "NAS API 주소를 확인하세요.")?)
-            .header(header::COOKIE, &self.cookie)
-            .form(&form)
+            .form(&form);
+        let response = self.authenticated_request(request)
             .send()
             .await
             .map_err(network_error)?;
@@ -1148,6 +1155,13 @@ mod tests {
                     .unwrap_or_default();
                 let mut body = vec![0; length];
                 input.read_exact(&mut body).unwrap();
+                // DSM with CSRF protection checks the token header before it
+                // parses the form body; a body-only token is rejected as 119.
+                if step >= 2 && !headers.contains("x-syno-token: fixture-token\r\n") {
+                    let body = json!({"success":false,"error":{"code":119}}).to_string();
+                    write!(input.into_inner(), "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+                    continue;
+                }
                 if step == 5 {
                     assert!(headers.contains("cookie: id=fixture\r\n"));
                     let text = std::str::from_utf8(&body).unwrap();
