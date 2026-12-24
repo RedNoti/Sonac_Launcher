@@ -13,8 +13,8 @@ window.fitHomeLayout = (home, groups, folders) => {
     }
     const windows = document.body.dataset.platform === 'win32';
     const minimum = windows ? 112 : 104;
-    const preferred = Math.round(Math.min(windows ? 152 : 144,
-      Math.max(minimum, home.clientWidth * .085)));
+    const preferred = Math.round(Math.min(windows ? 188 : 180,
+      Math.max(minimum, (home.querySelector('.home-content')?.clientWidth || home.clientWidth) * .11)));
     const fits = size => {
       home.style.setProperty('--home-fit-size', size + 'px');
       return home.scrollHeight <= home.clientHeight + 1 && home.scrollWidth <= home.clientWidth + 1;

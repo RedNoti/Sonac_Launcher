@@ -6,26 +6,34 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; connect-src 'self'; worker-src 'self'; font-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
   <title>sonac launcher</title>
   <script src="shared/theme.js"></script>
+  <script defer src="shared/responsive-ui.js"></script>
   <link rel="stylesheet" href="styles/style.css">
   <script defer src="preview/browser-preview.js"></script>
   <script defer src="shared/icons.js"></script>
   <script defer src="workspace/workspace-ui.js"></script>
   <script defer src="shared/notice-dock.js"></script>
+  <script defer src="mail/mail-content.js"></script>
   <script defer src="mail/mail-ui.js"></script>
   <script defer src="server/dashboard.js"></script>
   <script defer src="nas/admin-ui.js"></script>
+  <script defer src="nas/file-drag.js"></script>
   <script defer src="shared/home-layout.js"></script>
+  <script defer src="shared/select-controls.js"></script>
+  <script defer src="shared/server-project-menu.js"></script>
   <script defer src="app.js"></script>
   <script defer src="shared/ui-feedback.js"></script>
   <script defer src="shared/mobile-ui.js"></script>
 </head>
 <body>
+  <section id="terminal-embedded" aria-label="터미널" hidden><iframe title="터미널"></iframe></section>
   <main id="usage-setup" class="usage-setup" aria-label="첫 실행 설정" hidden>
     <div id="usage-form" class="usage-card">
       <div class="usage-steps">
         <section class="usage-step" aria-labelledby="usage-welcome">
           <img class="usage-logo" src="assets/app.png" width="64" height="64" alt="">
           <h1 id="usage-welcome" tabindex="-1">SONAC LAUNCHER에<br>오신 것을 환영합니다</h1>
+          <p class="usage-backup-caption">설정 백업 파일이 있나요?</p>
+          <button id="usage-backup-import" type="button">백업 파일로 시작하기</button>
         </section>
         <section class="usage-step" aria-labelledby="usage-choose" hidden>
           <h1 id="usage-choose" tabindex="-1">어떤 용도로 사용할까요?</h1>
@@ -102,16 +110,19 @@
     </section>
     <section id="connection-card" class="login-card" aria-labelledby="login-title">
       <header class="signin-heading">
-        <h2 id="login-title" tabindex="-1">Synology NAS 등록</h2>
-        <button type="button" id="nas-edit" class="account-button" aria-label="NAS 연결 수정" title="NAS 연결 수정" hidden></button>
+        <h2 id="login-title" tabindex="-1">앱을 시작하는 중…</h2>
+        <div id="nas-actions" class="signin-heading-actions" hidden>
+          <button type="button" id="nas-edit" class="account-button" aria-label="NAS 연결 수정" title="NAS 연결 수정"></button>
+          <button type="button" id="nas-delete" class="account-button danger" aria-label="NAS 연결 삭제" title="NAS 연결 삭제"></button>
+        </div>
       </header>
       <div class="signin-form-area">
         <form id="login-form" inert>
           <label id="nas-name-label">NAS 이름
-            <input name="name" placeholder="예: 작업실 NAS" maxlength="48" required>
+            <input name="name" form="login-form" placeholder="예: 작업실 NAS" maxlength="48" required>
           </label>
           <label id="address-label">DSM 주소 또는 QuickConnect 주소
-            <input name="url" inputmode="url" placeholder="nas.example.com:5001" required spellcheck="false">
+            <input name="url" form="login-form" inputmode="url" placeholder="nas.example.com:5001" required spellcheck="false">
           </label>
           <label>사용자 이름
             <input name="user" autocomplete="username" required spellcheck="false">
@@ -142,8 +153,9 @@
           </form>
         </div>
         <div id="signin-loading" class="signin-loading" role="status">
-          <span class="signin-spinner" aria-hidden="true"></span>
-          <span id="signin-loading-status">앱을 시작하는 중…</span>
+          <div class="signin-loading-progress"><span class="signin-spinner" aria-hidden="true"></span>
+          <span id="signin-loading-status">앱을 시작하는 중…</span></div>
+          <button id="signin-cancel-nas" type="button" class="primary" hidden>NAS 전환 · 로그인 취소</button>
         </div>
       </div>
     </section>
@@ -565,6 +577,10 @@
       <section id="settings-launcher" class="settings-section" aria-labelledby="settings-launcher-title" hidden>
         <h2 id="settings-launcher-title" tabindex="-1">런처</h2>
         <div class="settings-group">
+          <div class="setting-option settings-backup-option">
+            <span>설정 백업 <small>저장소·동기화·화면·프로젝트 구성을 저장합니다. 비밀번호와 로그인 토큰은 포함하지 않습니다.</small></span>
+            <div class="settings-backup-actions"><button id="settings-backup-export" type="button">백업 저장</button><button id="settings-backup-import" type="button">불러오기</button></div>
+          </div>
           <div class="setting-option appearance-option">
             <span class="appearance-caption"><span>화면 모드</span><span class="appearance-divider" aria-hidden="true">|</span><span class="appearance-mode-label" aria-live="polite"><span id="appearance-mode-text">다크 모드</span></span></span>
             <button class="appearance-toggle" id="settings-appearance" type="button" role="switch" aria-checked="true" aria-label="다크 모드 사용">
@@ -586,6 +602,10 @@
       </svg>
     </button>
           </div>
+          <label class="setting-option ui-scale-option" for="settings-ui-scale">
+            <span>화면 크기 <small>아이콘과 글자를 함께 조절합니다.</small></span>
+            <span class="ui-scale-control"><input id="settings-ui-scale" type="range" min="80" max="140" step="5" value="100"><output id="settings-ui-scale-value" for="settings-ui-scale">100%</output></span>
+          </label>
           <label class="setting-option">
             <span><span id="settings-tray-label">메뉴 막대 아이콘 표시</span> <small>아이콘에서 런처를 다시 열 수 있습니다.</small></span>
             <input id="settings-tray" class="setting-switch" type="checkbox" role="switch">
@@ -650,8 +670,20 @@
         </section>
         <div class="settings-group">
           <label class="setting-option">
-            <span>자동 동기화 <small>아래에 지정한 NAS 폴더를 주기적으로 확인합니다.</small></span>
+            <span>자동 동기화 <small>선택한 시점에 등록한 폴더를 동기화합니다.</small></span>
             <input id="settings-auto-sync" class="setting-switch" type="checkbox" role="switch">
+          </label>
+          <label class="setting-option">
+            <span>자동 동기화 시점</span>
+            <select id="settings-sync-schedule" aria-label="자동 동기화 시점">
+              <option value="daily">하루 첫 실행 시</option>
+              <option value="interval">설정한 간격마다</option>
+              <option value="time">매일 지정한 시간</option>
+            </select>
+          </label>
+          <label id="settings-sync-time-row" class="setting-option" hidden>
+            <span>동기화 시간 <small>앱이 종료돼 있었다면 다음 실행 시 동기화합니다.</small></span>
+            <input id="settings-sync-time" type="time" value="09:00" aria-label="동기화 시간">
           </label>
           <form id="settings-form">
             <label>클라우드 폴더
@@ -660,7 +692,7 @@
             <label>이 PC의 폴더
               <span class="picker"><input name="local" readonly placeholder="저장할 위치 선택"><button id="pick-local" type="button">찾아보기</button></span>
             </label>
-            <label>자동 확인 간격
+            <label id="settings-sync-interval-row">자동 확인 간격
               <select name="interval">
                 <option value="1">1분</option><option value="5">5분</option><option value="15">15분</option><option value="30">30분</option><option value="60">60분</option>
               </select>
@@ -771,6 +803,16 @@
 
   <div id="file-toolbar-tip" class="file-toolbar-tip" role="tooltip" hidden></div>
   <div id="file-actions-menu" class="file-actions-menu" role="menu" aria-label="선택 항목 작업" hidden></div>
+
+  <dialog id="nas-delete-dialog" aria-labelledby="nas-delete-title">
+    <header class="dialog-header"><h2 id="nas-delete-title">NAS 연결 삭제</h2>
+      <button class="close" data-close="nas-delete-dialog" aria-label="닫기">×</button></header>
+    <p id="nas-delete-message" class="intro"></p>
+    <div class="dialog-actions">
+      <button type="button" data-close="nas-delete-dialog">취소</button>
+      <button type="button" id="nas-delete-confirm" class="danger">삭제</button>
+    </div>
+  </dialog>
 
   <dialog id="mkdir-dialog" aria-labelledby="mkdir-title">
     <header class="dialog-header"><h2 id="mkdir-title">새 폴더</h2>

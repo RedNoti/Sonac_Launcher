@@ -6,9 +6,14 @@ dist/
 .sonac-key-*/
 nas-signing.pem
 
-.tauri-preview-ui/
-tauri-preview/target/
-tauri-preview/gen/
+.tauri-ui/
+src-tauri/target/
+src-tauri/gen/
 /server-auth.json
 /firebase-config.cjs
 /exaone-config.json
+src-tauri/tauri.release.build.json
+src-tauri/resources/sonac-release.txt
+src-tauri/windows/legacy-upgrade.build.wxs
+
+src-tauri/resources/firebase-public.json

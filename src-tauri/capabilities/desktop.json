@@ -1,0 +1,6 @@
+{
+  "identifier": "desktop-ui",
+  "description": "Local launcher windows may subscribe to native status events. External monitoring webviews have no native API access.",
+  "windows": ["main", "terminal"],
+  "permissions": ["core:default"]
+}

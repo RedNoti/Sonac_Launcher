@@ -1,0 +1,18 @@
+{
+  "productName": "sonac launcher",
+  "identifier": "kr.sonac.launcher",
+  "mainBinaryName": "sonac launcher",
+  "bundle": {
+    "windows": {
+      "allowDowngrades": false,
+      "wix": {
+        "upgradeCode": "7C25AAD1-DC1E-585F-A96E-895F79498345",
+        "template": "windows/legacy-upgrade.wxs"
+      }
+    },
+    "resources": {
+      "resources/sonac-release.txt": "resources/sonac-release.txt",
+      "windows/TAURI-MIT.txt": "licenses/Tauri-installer-MIT.txt"
+    }
+  }
+}

@@ -1,0 +1,301 @@
+name: Build Rust automatic update installers
+on:
+  workflow_call:
+    inputs:
+      source_ref:
+        type: string
+        required: false
+      mac_image:
+        type: string
+        default: macos-26
+      reuse_win_run:
+        type: string
+        required: false
+        default: ''
+      reuse_mac_run:
+        type: string
+        required: false
+        default: ''
+      reuse_linux_run:
+        type: string
+        required: false
+        default: ''
+      local_mac_sha256:
+        type: string
+        required: false
+        default: ''
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Existing Rust update tag to build
+        type: string
+        required: false
+      mac_image:
+        description: Apple Silicon runner image (macos-26 or macos-15)
+        type: string
+        required: false
+        default: macos-26
+      reuse_win_run:
+        description: Verified run ID to reuse Windows x64 artifact from
+        type: string
+        required: false
+        default: ''
+      reuse_mac_run:
+        description: Verified run ID to reuse Mac arm64 artifact from
+        type: string
+        required: false
+        default: ''
+      reuse_linux_run:
+        description: Verified run ID to reuse Linux x64 artifact from
+        type: string
+        required: false
+        default: ''
+      local_mac_sha256:
+        description: SHA-256 of locally built & verified Mac arm64 DMG in Draft Release (workflow_dispatch only)
+        type: string
+        required: false
+        default: ''
+permissions:
+  contents: write
+  actions: read
+jobs:
+  common-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Verify release metadata, window title, notes, and signing key
+        env:
+          SONAC_UPDATE_KEY: ${{ secrets.SONAC_UPDATE_KEY }}
+        run: node scripts/release.mjs verify-common
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+
+  build-win:
+    needs: common-check
+    if: ${{ inputs.reuse_win_run == '' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: x86_64-pc-windows-msvc
+          cache-on-failure: true
+      - run: npm ci
+      - run: node scripts/prepare-ui.mjs
+        env:
+          SONAC_FIREBASE_CONFIG: ${{ secrets.SONAC_FIREBASE_CONFIG }}
+      - run: node scripts/stage-release.mjs win-x64
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build native installer
+        working-directory: src-tauri
+        run: npx tauri build --target x86_64-pc-windows-msvc --bundles msi --config tauri.release.build.json
+      - name: Verify package and sign automatic update manifest
+        env:
+          SONAC_UPDATE_KEY: ${{ secrets.SONAC_UPDATE_KEY }}
+        run: node scripts/release.mjs prepare win-x64
+      - name: Verify upgrade from the previous release
+        timeout-minutes: 7
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/installer-smoke.mjs
+      - name: Record platform verification provenance
+        run: node scripts/release.mjs mark-verified win-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-upgrade-win-x64
+          path: dist/*
+
+  build-mac:
+    needs: common-check
+    if: ${{ inputs.reuse_mac_run == '' && inputs.local_mac_sha256 == '' }}
+    runs-on: ${{ inputs.mac_image == 'macos-15' && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: aarch64-apple-darwin
+          cache-on-failure: true
+      - run: npm ci
+      - run: node scripts/prepare-ui.mjs
+        env:
+          SONAC_FIREBASE_CONFIG: ${{ secrets.SONAC_FIREBASE_CONFIG }}
+      - run: node scripts/stage-release.mjs mac-arm64
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build native installer
+        working-directory: src-tauri
+        run: npx tauri build --target aarch64-apple-darwin --bundles dmg --config tauri.release.build.json
+      - name: Verify package and sign automatic update manifest
+        env:
+          SONAC_UPDATE_KEY: ${{ secrets.SONAC_UPDATE_KEY }}
+        run: node scripts/release.mjs prepare mac-arm64
+      - name: Verify upgrade from the previous release
+        timeout-minutes: 7
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/installer-smoke.mjs
+      - name: Record platform verification provenance
+        run: node scripts/release.mjs mark-verified mac-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-upgrade-mac-arm64
+          path: dist/*
+
+  build-linux:
+    needs: common-check
+    if: ${{ inputs.reuse_linux_run == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: x86_64-unknown-linux-gnu
+          cache-on-failure: true
+      - name: Install Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf xvfb
+      - run: npm ci
+      - run: node scripts/prepare-ui.mjs
+        env:
+          SONAC_FIREBASE_CONFIG: ${{ secrets.SONAC_FIREBASE_CONFIG }}
+      - run: node scripts/stage-release.mjs linux-x64
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Verify live update discovery and published signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml public_release_manifests_match_the_existing_signing_key -- --ignored
+      - name: Build native installer
+        working-directory: src-tauri
+        run: npx tauri build --target x86_64-unknown-linux-gnu --bundles deb --config tauri.release.build.json
+      - name: Verify package and sign automatic update manifest
+        env:
+          SONAC_UPDATE_KEY: ${{ secrets.SONAC_UPDATE_KEY }}
+        run: node scripts/release.mjs prepare linux-x64
+      - name: Verify Linux package install and launch
+        run: |
+          sudo apt-get install -y "$(realpath dist/*.deb)"
+          SONAC_UPGRADE_SMOKE_OUTPUT="$RUNNER_TEMP/sonac-linux-smoke.json" timeout 45s xvfb-run -a sonac-launcher
+          node -e 'const out=require(process.env.RUNNER_TEMP+"/sonac-linux-smoke.json"); if(out.identifier!=="kr.sonac.launcher" || out.version!==require("./package.json").version) process.exit(1)'
+      - name: Record platform verification provenance
+        run: node scripts/release.mjs mark-verified linux-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-upgrade-linux-x64
+          path: dist/*
+
+  publish:
+    needs: [common-check, build-win, build-mac, build-linux]
+    if: >-
+      !cancelled() &&
+      needs.common-check.result == 'success' &&
+      (needs.build-win.result == 'success' || (needs.build-win.result == 'skipped' && inputs.reuse_win_run != '')) &&
+      (needs.build-mac.result == 'success' || (needs.build-mac.result == 'skipped' && (inputs.reuse_mac_run != '' || inputs.local_mac_sha256 != ''))) &&
+      (needs.build-linux.result == 'success' || (needs.build-linux.result == 'skipped' && inputs.reuse_linux_run != ''))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Load trusted release helper when dispatching from workflow branch
+        if: ${{ inputs.local_mac_sha256 != '' && github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            git fetch --no-tags origin "$GITHUB_SHA"
+            git diff --exit-code HEAD "$GITHUB_SHA" -- . ':(exclude).github/workflows' ':(exclude)scripts/release.mjs' ':(exclude)scripts/installer-smoke.mjs' ':(exclude)scripts/local-mac-release.mjs'
+            git show "$GITHUB_SHA:scripts/release.mjs" > scripts/release.mjs
+          fi
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.reuse_win_run == '' }}
+        with:
+          name: rust-upgrade-win-x64
+          path: dist
+      - name: Reuse verified Windows artifact
+        if: ${{ inputs.reuse_win_run != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.mjs verify-reuse win-x64 "${{ inputs.reuse_win_run }}"
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.reuse_mac_run == '' && inputs.local_mac_sha256 == '' }}
+        with:
+          name: rust-upgrade-mac-arm64
+          path: dist
+      - name: Reuse verified Mac artifact
+        if: ${{ inputs.reuse_mac_run != '' && inputs.local_mac_sha256 == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.mjs verify-reuse mac-arm64 "${{ inputs.reuse_mac_run }}"
+      - name: Verify and sign local Mac DMG from Draft Release
+        if: ${{ inputs.local_mac_sha256 != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SONAC_UPDATE_KEY: ${{ secrets.SONAC_UPDATE_KEY }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+        run: node scripts/release.mjs verify-local-mac "${{ inputs.local_mac_sha256 }}"
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.reuse_linux_run == '' }}
+        with:
+          name: rust-upgrade-linux-x64
+          path: dist
+      - name: Reuse verified Linux artifact
+        if: ${{ inputs.reuse_linux_run != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.mjs verify-reuse linux-x64 "${{ inputs.reuse_linux_run }}"
+      - name: Integrated pre-publish verification
+        run: node scripts/release.mjs verify-all
+      - name: Publish automatic update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.mjs publish-release
+      - name: Integrated post-publish verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.mjs verify-published

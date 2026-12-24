@@ -63,6 +63,15 @@ let pageTransition;
 let pageChangePending = false;
 let pendingPageState;
 
+function authenticationPage(value) {
+  if (!value.usageMode || editingUsage) return 'setup';
+  if (settingsOpen && !browserMode) return 'settings';
+  if (value.usageMode === 'mail') return 'mail';
+  if (servicePage === 'ai' && (value.connected || value.serverUpdaterAccount)) return 'ai';
+  if (value.serverUpdaterAccount && !mailOpen && (servicePage === 'server' || value.usageMode === 'server')) return 'server';
+  return value.connected ? 'nas' : 'signin';
+}
+
 function navigate(change, browserMotion) {
   if (pageTransition) return;
   if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches ||
@@ -138,6 +147,23 @@ function busy(node, action, report = error => toast(error.message)) {
   };
 }
 
+function initialNasProfile(value) {
+  const profiles = value.nasProfiles || [];
+  return profiles.find(profile => profile.id === value.activeProfile) ||
+    profiles.find(profile => profile.url === value.profile?.url && profile.user === value.profile?.user) ||
+    profiles[0];
+}
+
+function signinProgress(value) {
+  if (updateRequested || value.applyingUpdate) return '업데이트 중…';
+  if (value.nasRestoring) return 'NAS 자동 로그인 중…';
+  if (loginPending || value.connecting) return 'NAS 로그인 중…';
+  if (value.serverRestoring && !(value.autoLoginPaused && value.usageMode !== 'server' &&
+      (typeof servicePage === 'undefined' || servicePage !== 'server'))) return '서버 업데이터 자동 로그인 중…';
+  if (serverLoginPending) return '로그인 중…';
+  return '';
+}
+
 let loginMode = 'register';
 let serverLoginPending = false;
 let servicePage;
@@ -208,19 +234,20 @@ function drawConnectionForm() {
   const setupAccount = usageStep === 2 && usageConnection;
   const server = setupAccount ? usageConnection === 'server' : servicePage === 'server';
   const serverOnly = !setupAccount && state.usageMode === 'server';
-  const showStatus = serverOnly && !server;
+  const showStatus = serverOnly && !server && !signinProgress(state);
   $('signin').dataset.nasConfiguring = String(!server && !serverOnly && loginMode !== 'login');
   $('connection-card').hidden = showStatus;
   $('signin-service-status').hidden = !showStatus;
   if (showStatus) drawSigninServiceStatus();
   $('login-form').hidden = server || serverOnly;
   $('server-login').hidden = !server;
-  $('nas-edit').hidden = server || !selectedNas;
+  $('nas-actions').hidden = server || !selectedNas || (!state.connected && !!signinProgress(state));
   $('server-login-submit').disabled = serverLoginPending || !!state?.serverRestoring ||
     updateRequested || !!state?.applyingUpdate;
   $('server-login-back').hidden = !!setupAccount;
-  $('login-title').textContent = server ? '서버 업데이터 로그인' : loginMode === 'edit' ? 'NAS 연결 수정' :
+  $('login-title').textContent = !state.connected && signinProgress(state) ? signinProgress(state) : server ? '서버 업데이터 로그인' : loginMode === 'edit' ? 'NAS 연결 수정' :
     selectedNas ? selectedNas.name || new URL(selectedNas.url).host : 'Synology NAS 등록';
+  $('login-title').title = $('login-title').textContent;
 }
 
 let signinPanelMotion;
@@ -286,18 +313,19 @@ function drawNasProfiles() {
 }
 
 function drawSigninLoading() {
-  const updating = !state.connected && (updateRequested || state.applyingUpdate);
-  const busy = updating || (!state.connected && (serverLoginPending || state.serverRestoring || loginPending || state.connecting));
-  const message = updating ? '업데이트 중…' : state.serverRestoring ? '서버 업데이터 로그인 복원 중…' : '로그인 중…';
+  const message = signinProgress(state);
+  const busy = !state.connected && !!message;
   const loadingStatus = $('signin-loading-status');
   if (busy && loadingStatus.textContent !== message) loadingStatus.textContent = message;
   $('signin-update').inert = busy;
   $('signin-sources').inert = busy;
   $('nas-profiles').inert = busy;
   $('nas-edit').disabled = busy;
+  $('nas-delete').disabled = busy;
   $('login-form').inert = busy;
   $('server-login').inert = busy;
   $('signin-loading').hidden = !busy;
+  $('signin-cancel-nas').hidden = !state.nasRestoring || !!(updateRequested || state.applyingUpdate);
 }
 
 const mailUI = window.createMailUI({api,icon,toast,
@@ -338,7 +366,10 @@ function showPage() {
   $('nas-profiles').hidden = choosing && usageStep === 2 ? usageConnection === 'server' : state.usageMode === 'server';
   $('signin-services').hidden = state.usageMode === 'nas';
   $('server-home').hidden = choosing || showSettings || !showServer;
-  if ($('server-home').hidden && logProject) closeServerLogs();
+  if ($('server-home').hidden) {
+    window.closeServerProjectMenu();
+    if (logProject) closeServerLogs();
+  }
   $('settings-page').hidden = !showSettings;
   if (showSettings) drawSettings();
   const returningToChat = $('ai-home').hidden && !choosing && !showSettings && showAi;
@@ -360,6 +391,10 @@ function showPage() {
   const hideHome = showMail || showMusic || showVideo || choosing || showSettings || !state.connected || !!showServer || !!aiOpen || !!browserMode || githubOpen || state.terminalOpen;
   if (home.hidden && !hideHome) home.style.setProperty('--tile-page-delay', pageTransition ? '260ms' : '0ms');
   home.hidden = hideHome;
+  const terminal = $('terminal-embedded');
+  terminal.hidden = !state.terminalOpen;
+  const terminalFrame = terminal.querySelector('iframe');
+  if (state.terminalOpen && !terminalFrame.hasAttribute('src')) terminalFrame.src = 'terminal/terminal.html';
   drawMusicPanel();
   drawAiBackgroundNotice();
   $('github-page').hidden = !state.connected || !!browserMode || !githubOpen;
@@ -390,6 +425,7 @@ async function goUsageStage(stage) {
   usageConnection = stage === 'server' ? 'server' : ['nas-address','nas-account'].includes(stage) ? 'nas' : undefined;
   const index = ({welcome:0,purpose:1,server:2,'nas-address':4,'nas-account':2,apps:5,notice:6,done:3})[stage];
   if (stage === 'nas-address') {
+    if (loginMode !== 'register') selectNas(undefined);
     placeUsageAccount(false);
     $('usage-address-slot').append($('nas-name-label'), $('address-label'));
   }
@@ -664,8 +700,9 @@ function drawServerHome(previous) {
     }, { glyph: 'terminal' });
     logs.setAttribute('aria-controls', 'server-log-panel');
     logs.setAttribute('aria-expanded', String(logProject?.id === file.id));
-    const more = make('details', '', 'server-project-more');
-    const summary = make('summary', '', 'server-icon-button');
+    const more = make('div', '', 'server-project-more');
+    const summary = make('button', '', 'server-icon-button');
+    summary.type = 'button';
     summary.setAttribute('aria-label', '더보기');
     summary.title = '더보기';
     summary.append(icon('more', '#dbe7ff'));
@@ -675,7 +712,7 @@ function drawServerHome(previous) {
       command('설정 폴더', () => api.serverDataFolder(file.id)),
       command('연결 해제', () => api.serverFileRemove(file.id), { disabled: pending || phase === 'running', style: 'danger' })
     );
-    options.addEventListener('click', () => { more.open = false; });
+    window.bindServerProjectMenu(summary, options);
     more.append(summary, options);
     actions.append(
       command('업데이트', () => showDeployment(file), { disabled: pending, style: 'primary' }),
@@ -701,6 +738,7 @@ function drawServerHome(previous) {
     card.append(actions);
     return card;
   });
+  window.closeServerProjectMenu();
   $('server-file-list').replaceChildren(...cards);
   if (logProject) cards.find(card => card.dataset.project === logProject.id)?.append(logPanel);
   if (focusedAction && focusedLabel) cards.find(card => card.dataset.project === focusedAction)
@@ -1466,7 +1504,7 @@ function drawUpdate() {
     checking: 'GitHub에서 업데이트를 확인하는 중입니다.',
     current: '이 채널에서 받을 수 있는 새 버전이 없습니다.',
     missing: 'GitHub 릴리스에 설치 파일 또는 서명 목록이 빠져 있습니다.',
-    error: errors[update?.issue] || errors.connection,
+    error: update?.message || errors[update?.issue] || errors.connection,
     unsupported: '이 빌드는 GitHub 자동 업데이트를 지원하지 않습니다.'
   };
   const message = messages[update?.phase] || (tag ? update.phase === 'available' ? tag + ' 사용 가능' : label : '');
@@ -1509,7 +1547,7 @@ function apply(next, animate = true) {
     servicePage = undefined;
   }
   if (animate && state && $('usage-setup').hidden &&
-      (state.connected !== next.connected || !!state.serverUpdaterAccount !== !!next.serverUpdaterAccount)) {
+      authenticationPage(state) !== authenticationPage(next)) {
     if (!pageTransition) {
       navigate(() => {
         const latest = pendingPageState ?? next;
@@ -1534,6 +1572,9 @@ function apply(next, animate = true) {
   $('server-mail').hidden=!features.includes('mail');
   $('signin-mail').hidden=!features.includes('mail')||features.includes('nas');
   $('signin-server').hidden=!features.includes('server');
+  if (state.usageMode === 'server' && state.serverUpdaterAccount && !previous?.serverUpdaterAccount) {
+    servicePage = 'server';
+  }
   if (!previous && state.usageMode === 'both' && state.serverUpdaterAccount) {
     servicePage = 'server';
   }
@@ -1573,8 +1614,20 @@ function apply(next, animate = true) {
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   }
   if ((!previous && !state.serverUpdaterAccount) || (previous?.connected && !state.connected)) {
-    const profile = state.nasProfiles?.find(item => item.url === state.profile?.url && item.user === state.profile?.user);
-    selectNas(profile);
+    selectNas(initialNasProfile(state));
+  } else if (!state.connected && JSON.stringify(previous?.nasProfiles) !== JSON.stringify(state.nasProfiles)) {
+    if (selectedNas) {
+      const updated = state.nasProfiles?.find(item => item.id === selectedNas.id);
+      if (updated) {
+        selectedNas = updated;
+        drawNasProfiles();
+        drawConnectionForm();
+      } else {
+        selectNas(state.nasProfiles?.[0]);
+      }
+    } else {
+      drawNasProfiles();
+    }
   }
   for (const id of ['home-sync', 'sync-indicator', 'sync-now', 'edit-button']) {
     $(id).hidden = !state.connected;
@@ -1709,6 +1762,9 @@ function drawTiles() {
 
 let appearanceLabelAnimations = [];
 function drawAppearanceControl() {
+  const scale = state.uiScale || 100;
+  $('settings-ui-scale').value = scale;
+  $('settings-ui-scale-value').textContent = scale + '%';
   const toggle = $('settings-appearance');
   toggle.setAttribute('aria-checked', String(!state.lightMode));
   toggle.setAttribute('aria-label', '다크 모드');
@@ -1757,6 +1813,11 @@ function drawSettings() {
   $('settings-extract-destination').value = state.extractInPlace ? 'here' : 'folder';
   $('account-writes').checked = !!settings?.remoteWrites;
   $('settings-auto-sync').checked = !!settings?.automatic;
+  $('settings-sync-schedule').value = state.syncSchedule?.mode || 'daily';
+  $('settings-sync-time').value = state.syncSchedule?.time || '09:00';
+  $('settings-sync-time-row').hidden = $('settings-sync-schedule').value !== 'time';
+  $('settings-sync-interval-row').hidden = $('settings-sync-schedule').value !== 'interval';
+  window.refreshSonacSelects?.();
   $('settings-sync-remove').hidden = !settings?.remote && !settings?.local;
   $('settings-sync-remove').disabled = !!(state.syncingAll || state.sync?.running || state.sync?.checking);
   for (const id of ['settings-media-nav', 'settings-sync-nav', 'nas-account-row', 'github-account-row', 'nas-write-setting',
@@ -1805,6 +1866,8 @@ function browseButtons() {
   const noShare = browserPath === '/' && state.profile.provider === 'synology';
   const blocked = transferring && transferDirection !== 'upload';
   $('up-button').disabled = browserPath === '/' || blocked;
+  if (browserMode === 'remote' && parentOf(browserPath) !== '/') $('up-button').dataset.dropFolder = parentOf(browserPath);
+  else delete $('up-button').dataset.dropFolder;
   $('refresh-button').disabled = loadingFolder || blocked;
   for (const id of ['upload-button', 'upload-folder-button']) {
     $(id).hidden = browserMode !== 'remote' || !state.settings.remoteWrites;
@@ -1826,7 +1889,9 @@ function breadcrumb() {
   for (const name of browserPath.split('/').slice(1).filter(Boolean)) {
     folder += '/' + name;
     const target = folder;
-    crumbs.append(make('span', '/'), button(name, () => navigateFolder(target)));
+    const crumb = button(name, () => navigateFolder(target));
+    if (browserMode === 'remote') crumb.dataset.dropFolder = target;
+    crumbs.append(make('span', '/'), crumb);
   }
   crumbs.lastChild.setAttribute('aria-current', 'location');
   crumbs.scrollLeft = crumbs.scrollWidth;
@@ -2106,7 +2171,7 @@ function fileLabel(file, className) {
   label.title = file.name;
   if (browserMode !== 'picker') {
     label.dataset.filePath = file.path;
-    label.draggable = browserMode === 'remote' && browserPath !== '/' && !!state.settings.remoteWrites;
+    label.draggable = false; // NAS moves use pointer events; native OS drops remain separate.
     label.addEventListener('dblclick', event => {
       if (!event.metaKey && !event.ctrlKey && !event.shiftKey) void openEntry(file);
     });
@@ -2186,6 +2251,7 @@ function drawFavorites() {
       const row = make('div', '', 'favorite-row');
       row.dataset.path = path;
       item.title = path;
+      item.dataset.dropFolder = path;
       const name = path.split('/').at(-1);
       item.append(icon('star', '#a9c6f8'), make('span', name));
       const remove = button('×', () => {
@@ -2338,9 +2404,11 @@ function openEditor() {
 }
 
 document.body.dataset.platform = api.platform;
+document.body.dataset.windowChrome = api.nativeTitlebar ? "native" : "overlay";
 $('video-back').append(icon('back'));
 $('sync-now').append(icon('sync', '#cbd8ef'));
 $('nas-edit').append(icon('pencil', '#cbd8ef'));
+$('nas-delete').append(icon('trash', 'currentColor'));
 $('update-now').append(icon('downloads', '#4ade80'));
 $('edit-button').append(icon('pencil', '#cbd8ef'));
 $('account-button').append(icon('account', '#cbd8ef'));
@@ -4020,6 +4088,36 @@ $('settings-sync-remove').addEventListener('click', busy($('settings-sync-remove
   $('pick-remote').focus();
   toast('기본 동기화 등록을 해제했습니다. 파일은 유지됩니다.');
 }, error => notice('settings-error', error.message, true)));
+for (const [id, action] of [['settings-backup-export', 'export'], ['settings-backup-import', 'import'], ['usage-backup-import', 'import']]) {
+  $(id).addEventListener('click', busy($(id), async () => {
+    const result = await api.backupSettings(action);
+    if (!result) return;
+    if (result.state) {
+      editingUsage = false;
+      settingsOpen = false;
+      browserMode = null;
+      mailOpen = false;
+      servicePage = undefined;
+      apply(result.state, false);
+      selectNas(initialNasProfile(result.state));
+      toast('설정을 불러왔습니다. 사용할 계정에 로그인하세요.');
+    } else toast('런처 설정을 백업했습니다.');
+  }, error => toast(error.message)));
+}
+$('signin-cancel-nas').addEventListener('click', busy($('signin-cancel-nas'), async () => {
+  const next = await api.switchNas();
+  servicePage = undefined;
+  apply(next, false);
+  selectNas(initialNasProfile(next));
+  notice('login-error');
+}, error => notice('login-error', error.message, true)));
+const uiScaleControl = $('settings-ui-scale');
+uiScaleControl.addEventListener('input', () => {
+  $('settings-ui-scale-value').textContent = uiScaleControl.value + '%';
+});
+uiScaleControl.addEventListener('change', busy(uiScaleControl, async () => {
+  apply(await api.setPreference('uiScale', Number(uiScaleControl.value)));
+}, error => { drawSettings(); reportSettings(error); }));
 $('settings-appearance').addEventListener('click',busy($('settings-appearance'),async()=>{
   apply(await api.setPreference('lightMode',!state.lightMode));
   const toggle = $('settings-appearance');
@@ -4041,6 +4139,15 @@ for (const id of ['settings-sync-conflict-ask', 'settings-sync-conflict-policy']
   control.addEventListener('change', busy(control, async () => {
     const policy = $('settings-sync-conflict-ask').checked ? 'ask' : $('settings-sync-conflict-policy').value;
     apply(await api.setPreference('syncConflictPolicy', policy));
+  }, error => { drawSettings(); reportSettings(error); }));
+}
+for (const id of ['settings-sync-schedule', 'settings-sync-time']) {
+  const control = $(id);
+  control.addEventListener('change', busy(control, async () => {
+    apply(await api.setPreference('syncSchedule', {
+      mode: $('settings-sync-schedule').value,
+      time: $('settings-sync-time').value || '09:00'
+    }));
   }, error => { drawSettings(); reportSettings(error); }));
 }
 $('settings-extract-destination').addEventListener('change', busy($('settings-extract-destination'), async () => {
@@ -4126,6 +4233,24 @@ $('nas-edit').addEventListener('click', () => {
   notice('login-error');
   selectNas(selectedNas, { mode: loginMode === 'edit' ? 'login' : 'edit', focus: true });
 });
+$('nas-delete').addEventListener('click', () => {
+  if (!selectedNas) return;
+  const label = selectedNas.name || new URL(selectedNas.url).host;
+  $('nas-delete-message').textContent = `${label} (${selectedNas.url}) 연결을 삭제할까요? 저장된 로그인 정보와 이 NAS의 동기화 설정이 제거되며, NAS에 저장된 실제 파일은 삭제되지 않습니다.`;
+  $('nas-delete-dialog').showModal();
+});
+$('nas-delete-confirm').addEventListener('click', busy($('nas-delete-confirm'), async () => {
+  if (!selectedNas) return;
+  const targetId = selectedNas.id;
+  const next = await api.removeNas(targetId);
+  $('nas-delete-dialog').close();
+  apply(next);
+  selectNas(next.nasProfiles?.[0], { focus: true });
+  toast('NAS 연결을 삭제했습니다.');
+}, error => {
+  $('nas-delete-dialog').close();
+  notice('login-error', error.message);
+}));
 
 $('pick-remote').addEventListener('click', () => openBrowser('picker', elements('settings-form').remote.value || '/'));
 $('pick-local').addEventListener('click', busy($('pick-local'), async () => {
@@ -4434,9 +4559,7 @@ document.addEventListener('keydown', event => {
   }
 });
 
-const nasDragType = 'application/x-sonac-nas-entries';
 const nasDropZone = $('browser').querySelector('.explorer-content');
-let nasDrag;
 let nasDropTarget;
 
 function draggingLocalFiles(event) {
@@ -4449,75 +4572,67 @@ function clearNasDropTarget() {
 }
 
 function canDropOnNas() {
-  return !$('browser').hidden && browserMode === 'remote' && !!state.settings.remoteWrites && !transferring && !loadingFolder;
+  return !$('browser').hidden && browserMode === 'remote' && !!state.settings.remoteWrites && !transferring && !loadingFolder && !document.querySelector('dialog[open]');
 }
 
-nasDropZone.addEventListener('dragstart', event => {
-  const item = event.target.closest('[data-file-path]');
-  if (!item || !canDropOnNas() || browserPath === '/') return event.preventDefault();
-  const paths = selected.has(item.dataset.filePath) ? selectedFiles().map(file => file.path) : [item.dataset.filePath];
-  nasDrag = { folder: browserPath, paths };
-  event.dataTransfer.setData(nasDragType, 'move');
-  event.dataTransfer.effectAllowed = 'move';
-});
-
-function nasDropDestination(event, local) {
+function nasDropDestination(event, local, drag) {
+  if (!canDropOnNas()) return;
   const folder = event.target.closest('[data-drop-folder]');
   if (folder) {
     const path = folder.dataset.dropFolder;
-    if (local || !nasDrag.paths.some(source => path === source || path.startsWith(source + '/'))) {
-      return { path, element: folder };
-    }
-    return;
+    if (path === '/' || (!local && (!drag || path === drag.folder || drag.paths.some(source => path === source || path.startsWith(source + '/'))))) return;
+    return { path, element: folder };
   }
   if (local && browserPath !== '/') return { path: browserPath, element: $('browser-results') };
 }
 
-nasDropZone.addEventListener('dragover', event => {
-  const local = draggingLocalFiles(event);
-  const moving = nasDrag && event.dataTransfer.types.includes(nasDragType);
-  if (!local && !moving) return;
-  event.preventDefault();
-  const target = canDropOnNas() && nasDropDestination(event, local);
-  event.dataTransfer.dropEffect = target ? (local ? 'copy' : 'move') : 'none';
-  if (target?.element === nasDropTarget) return;
-  clearNasDropTarget();
-  if (target) {
-    nasDropTarget = target.element;
-    nasDropTarget.classList.add('file-drop-target');
-  }
-});
-nasDropZone.addEventListener('dragleave', event => {
-  if (!nasDropZone.contains(event.relatedTarget)) clearNasDropTarget();
-});
-document.addEventListener('dragend', () => {
-  nasDrag = undefined;
-  clearNasDropTarget();
-});
-nasDropZone.addEventListener('drop', event => {
-  const local = draggingLocalFiles(event);
-  const moving = nasDrag && event.dataTransfer.types.includes(nasDragType);
-  if (!local && !moving) return;
-  event.preventDefault();
-  clearNasDropTarget();
+function highlightNasDrop(target) {
+  nasDropTarget = target.element;
+  nasDropTarget.classList.add('file-drop-target');
+}
+
+async function moveNasDrag({ folder, paths }, target) {
   if (!canDropOnNas()) return;
-  const target = nasDropDestination(event, local);
-  if (!target) return;
-  if (local) {
-    uploadNasFiles(target.path, Array.from(event.dataTransfer.files));
-    return;
-  }
-  const { folder, paths } = nasDrag;
-  nasDrag = undefined;
-  void transfer(async () => {
+  const result = await transfer(async () => {
     const result = await api.moveNas(folder, paths, target.path);
     if (!result) return;
     const failed = result.total - result.moved;
     return { failed: failed > 0, message: result.moved + '개 이동' +
       (failed ? ' · ' + failed + '개는 원래 폴더에 남았습니다.' : ' · ' + target.path) };
-  }, undefined, 'move').then(async result => {
-    if (result && browserMode === 'remote' && browserPath === folder) await loadFolder(folder);
-  });
+  }, undefined, 'move');
+  if (result && browserMode === 'remote' && browserPath === folder) await loadFolder(folder);
+}
+
+window.createNasFileDrag({
+  root: $('browser'),
+  begin(item) {
+    if (!canDropOnNas() || browserPath === '/' || !$('browser-results').contains(item)) return;
+    const paths = selected.has(item.dataset.filePath) ? selectedFiles().map(file => file.path) : [item.dataset.filePath];
+    return { folder: browserPath, paths };
+  },
+  destination: (element, drag) => nasDropDestination({ target: element }, false, drag),
+  drop: moveNasDrag, highlight: highlightNasDrop, clear: clearNasDropTarget, report: toast
+});
+
+nasDropZone.addEventListener('dragstart', event => {
+  if (event.target.closest('[data-file-path]')) event.preventDefault();
+});
+nasDropZone.addEventListener('dragover', event => {
+  if (!draggingLocalFiles(event)) return;
+  event.preventDefault();
+  const target = nasDropDestination(event, true);
+  event.dataTransfer.dropEffect = target ? 'copy' : 'none';
+  clearNasDropTarget(); if (target) highlightNasDrop(target);
+});
+nasDropZone.addEventListener('dragleave', event => {
+  if (!nasDropZone.contains(event.relatedTarget)) clearNasDropTarget();
+});
+document.addEventListener('dragend', clearNasDropTarget);
+nasDropZone.addEventListener('drop', event => {
+  if (!draggingLocalFiles(event)) return;
+  event.preventDefault(); clearNasDropTarget();
+  const target = nasDropDestination(event, true);
+  if (target) uploadNasFiles(target.path, Array.from(event.dataTransfer.files));
 });
 for (const type of ['dragover', 'drop']) {
   window.addEventListener(type, event => {
@@ -4779,4 +4894,25 @@ api.state().then(apply).catch(error => {
   $('login-form').inert = false;
   $('login-button').disabled = true;
   notice('login-error', error.message);
+});
+
+// The Rust host keeps OS drop paths native and sends an expiring selection ID.
+// The same attachment/upload flows render their existing progress and errors.
+window.addEventListener('sonac-native-drop', event => {
+  const { id, phase = 'drop', position } = event.detail || {};
+  clearNasDropTarget();
+  if (phase === 'leave' || document.querySelector('dialog[open]')) return;
+  const element = position ? document.elementFromPoint(position.x, position.y) : nasDropZone;
+  if (!element) return;
+  if (phase === 'drop' && typeof id === 'string' && !$('ai-home').hidden) {
+    if (aiDropZone.contains(element)) void attachAiFiles(id);
+    return;
+  }
+  if (!canDropOnNas() || !nasDropZone.contains(element)) return;
+  const target = nasDropDestination({ target: element }, true);
+  if (!target) return;
+  if (phase === 'over') {
+    nasDropTarget = target.element;
+    nasDropTarget.classList.add('file-drop-target');
+  } else if (phase === 'drop' && typeof id === 'string') uploadNasFiles(target.path, id);
 });

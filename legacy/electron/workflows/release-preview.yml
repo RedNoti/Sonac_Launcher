@@ -1,0 +1,98 @@
+name: Build Rust preview installers
+on:
+  workflow_call:
+    inputs:
+      source_ref:
+        type: string
+        required: false
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Existing Rust preview tag to build
+        type: string
+        required: false
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: win-x64
+            bundle: msi
+          - os: macos-15
+            target: aarch64-apple-darwin
+            artifact: mac-arm64
+            bundle: dmg
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            artifact: linux-x64
+            bundle: deb
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Check existing update signing key
+        env:
+          SONAC_UPDATE_KEY: ${{ secrets.SONAC_UPDATE_KEY }}
+        run: node scripts/rust-preview-release.mjs verify-key
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tauri-preview
+          key: ${{ matrix.target }}
+      - name: Install Linux prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - run: npm ci
+      - run: npm run check
+      - run: node --test test/update-manifest.test.js test/tauri-bridge.test.js
+      - run: node scripts/tauri-preview.mjs
+      - run: cargo test --locked --manifest-path tauri-preview/Cargo.toml
+      - name: Build native installer
+        working-directory: tauri-preview
+        run: npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
+      - name: Verify package and sign preview manifest
+        env:
+          SONAC_UPDATE_KEY: ${{ secrets.SONAC_UPDATE_KEY }}
+        run: node scripts/rust-preview-release.mjs prepare ${{ matrix.artifact }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-preview-${{ matrix.artifact }}
+          path: dist/*
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rust-preview-*
+          merge-multiple: true
+          path: dist
+      - run: node scripts/rust-preview-release.mjs verify-all
+      - name: Publish isolated test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="a$(node -p "require('./package.json').releaseVersion")-rust-preview"
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "$tag^{commit}")"
+          gh release create "$tag" --verify-tag --prerelease --latest=false --title "a0.6.0 · Rust 시험판" --notes-file docs/releases/a0.6.0-rust-preview.md dist/*

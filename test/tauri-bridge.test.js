@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function bridge(invoke) {
+function bridge(invoke, listen) {
   const frames = [];
   let restored = false;
   const document = {
@@ -21,8 +21,9 @@ function bridge(invoke) {
     body: { append(host) { assert.equal(host.className, 'rust-prompt-host'); } }
   };
   const window = { __TAURI__: { core: { invoke, Channel: class { constructor(callback) { this.receive = callback; } } } } };
+  if (listen) window.__TAURI__.event = { listen };
   const context = vm.createContext({ window, document, navigator: { platform: 'MacIntel', userAgent: 'Mac' }, crypto: require('node:crypto') });
-  vm.runInContext(fs.readFileSync('tauri-preview/nas-bridge.js', 'utf8'), context);
+  vm.runInContext(fs.readFileSync('src-tauri/nas-bridge.js', 'utf8'), context);
   return { api: window.launcher, window, frames, restored: () => restored };
 }
 
@@ -80,5 +81,123 @@ test('registration removal refreshes UI state after the Rust operation', async (
 test('unsupported features and Rust failures produce errors rather than fake success', async () => {
   const page = bridge(async () => { throw 'NAS 로그인 세션이 만료됐습니다.'; });
   await assert.rejects(page.api.list('/Shared'), /세션이 만료/);
-  await assert.rejects(page.api.mailAccounts(), /옮기는 중/);
+  await assert.rejects(page.api.mailAccounts(), /현재 사용할 수 없습니다/);
+});
+
+test('the terminal opens in the main app and returns home without closing its sessions', async () => {
+  const calls = [];
+  const page = bridge(async command => {
+    calls.push(command);
+    return command === 'nas_state' ? { terminalOpen: calls.at(-2) === 'terminal_open' } : undefined;
+  });
+  let state;
+  page.api.onState(value => { state = value; });
+  await page.api.terminal();
+  assert.equal(state.terminalOpen, true);
+  await page.window.sonacTerminalHome();
+  assert.equal(state.terminalOpen, false);
+  assert.deepEqual(calls, ['terminal_open', 'nas_state', 'terminal_hide', 'nas_state']);
+});
+
+test('the embedded terminal uses the parent native IPC channel', async () => {
+  const calls = [];
+  let home = false;
+  let receive;
+  const parent = {
+    launcher: { platform: 'darwin' },
+    __TAURI__: { core: {
+      invoke: async (name, input) => { calls.push(name); if (input?.updates) input.updates.receive({ data: 'ready' }); },
+      Channel: class { constructor(callback) { this.receive = callback; } }
+    }},
+    sonacTerminalHome: async () => { home = true; }
+  };
+  const window = { parent };
+  const document = { body: { dataset: {} } };
+  vm.runInNewContext(fs.readFileSync('src-tauri/terminal-bridge.js', 'utf8'), { window, document });
+  window.terminal.onData(value => { receive = value.data; });
+  await window.terminal.start(1, 80, 24);
+  await window.terminal.home();
+  assert.deepEqual(calls, ['terminal_start']);
+  assert.equal(receive, 'ready');
+  assert.equal(home, true);
+  assert.equal(document.body.dataset.windowChrome, 'native');
+});
+
+test('switchNas pauses auto login and removeNas invokes nas_remove_profile', async () => {
+  const calls = [];
+  const page = bridge(async (command, args) => {
+    calls.push([command, args]);
+    return { connected: false, nasProfiles: [] };
+  });
+  let latest;
+  page.api.onState(value => { latest = value; });
+  await page.api.switchNas();
+  assert.equal(calls[0][0], 'nas_logout');
+  assert.equal(calls[0][1].pauseAuto, true);
+  assert.equal(latest.connected, false);
+  await page.api.removeNas('nas-id-2');
+  assert.equal(calls[1][0], 'nas_remove_profile');
+  assert.equal(calls[1][1].id, 'nas-id-2');
+});
+
+
+test('initial Rust state waits for event registration so startup completion cannot be missed', async () => {
+  let subscribe;
+  let receive;
+  const requests = [];
+  const page = bridge(async command => {
+    requests.push(command);
+    return { connected: false, nasRestoring: true };
+  }, (name, listener) => {
+    if (name !== 'launcher-state') return Promise.resolve(() => {});
+    assert.equal(name, 'launcher-state');
+    receive = listener;
+    return new Promise(resolve => { subscribe = resolve; });
+  });
+  const observed = [];
+  page.api.onState(value => observed.push(value));
+  const initial = page.api.state();
+  await Promise.resolve();
+  assert.deepEqual(requests, []);
+  subscribe(() => {});
+  assert.equal((await initial).nasRestoring, true);
+  receive({ payload: { connected: true, nasRestoring: false } });
+  assert.equal(observed.at(-1).connected, true);
+});
+
+
+test('a delayed initial snapshot cannot overwrite a completed automatic login event', async () => {
+  let started;
+  const requested = new Promise(resolve => { started = resolve; });
+  let finish;
+  let receive;
+  const page = bridge(command => {
+    assert.equal(command, 'nas_state');
+    return new Promise(resolve => { finish = resolve; started(); });
+  }, (name, listener) => {
+    if (name === 'launcher-state') receive = listener;
+    return Promise.resolve(() => {});
+  });
+  page.api.onState(() => {});
+  const initial = page.api.state();
+  await requested;
+  receive({ payload: { connected: true, nasRestoring: false } });
+  finish({ connected: false, nasRestoring: true });
+  assert.equal((await initial).connected, true);
+});
+
+
+test('mail links ask native code for address recognition and pass the explicit proceed choice separately', async () => {
+  const calls = [];
+  const page = bridge(async (command, args) => { calls.push([command, args]); return { known: false }; });
+  const url = 'https://example.test/activate?code=fixture';
+  await page.api.mailReviewLink(url);
+  await page.api.mailOpenLink(url, true);
+  assert.equal(calls[0][0], 'mail_action');
+  assert.equal(calls[0][1].action, 'reviewLink');
+  assert.equal(calls[0][1].input.url, url);
+  assert.equal(calls[1][1].action, 'openLink');
+  assert.equal(calls[1][1].input.confirmed, true);
+  await page.api.mailOpenLink(url);
+  assert.equal(calls[2][1].input.confirmed, false);
 });

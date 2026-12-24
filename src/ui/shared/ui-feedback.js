@@ -2,13 +2,14 @@
 
 document.addEventListener('DOMContentLoaded', () => {
   const backIds = ['server-login-back','ai-login-back','ai-back','server-home-back','settings-back','github-home','browser-home','video-back','music-back','terminal-home'];
+  const homeIds = new Set(['server-home-back']);
   for (const id of backIds) {
     const button = document.getElementById(id);
     if (!button) continue;
-    const label = button.getAttribute('aria-label') || button.textContent.trim() || '뒤로가기';
+    const label = homeIds.has(id) ? '홈으로' : button.getAttribute('aria-label') || button.textContent.trim() || '뒤로가기';
     button.setAttribute('aria-label', label); button.title = label;
     const dynamicLabel = id === 'browser-home' && document.getElementById('browser-home-label');
-    button.replaceChildren(icon('chevron'));
+    button.replaceChildren(icon(homeIds.has(id) ? 'home' : 'chevron'));
     if (dynamicLabel) { dynamicLabel.hidden = true; button.append(dynamicLabel); }
     button.classList.add('sonac-back');
   }

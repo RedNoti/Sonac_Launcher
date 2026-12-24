@@ -1,0 +1,39 @@
+{
+  "productName": "sonac launcher",
+  "version": "0.7.0",
+  "identifier": "kr.sonac.launcher.preview",
+  "build": {
+    "frontendDist": "../.tauri-ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "sonac launcher · a0.7.0",
+        "width": 1120,
+        "height": 820
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: http://127.0.0.1:*; frame-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*; base-uri 'none'; form-action 'none'; media-src 'self' blob: http://127.0.0.1:*; worker-src 'self' blob:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": [
+      "../src/ui/assets/dock.png",
+      "../src/ui/assets/app.ico",
+      "../src/ui/assets/app.icns"
+    ],
+    "targets": [
+      "msi",
+      "dmg",
+      "deb"
+    ],
+    "publisher": "Sonac Studio",
+    "shortDescription": "Sonac Launcher",
+    "macOS": {
+      "signingIdentity": "-"
+    }
+  }
+}

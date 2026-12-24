@@ -7,12 +7,12 @@ test('DMG custom file icon is readable by macOS and survives the distribution ZI
  const {iconResourceFork}=await import('../scripts/mac-dmg.mjs');
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'sonac-dmg-icon-test-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
  const icon=path.join(dir,'app.icns'),file=path.join(dir,'fixture.dmg'),zip=path.join(dir,'fixture.zip'),restored=path.join(dir,'restored');
- execFileSync('/usr/bin/sips',['-s','format','icns',require.resolve('../src/ui/assets/dock.png'),'--out',icon],{stdio:'ignore'});
+ await fs.copyFile(require.resolve('../src/ui/assets/app.icns'),icon);
  const fork=iconResourceFork(await fs.readFile(icon));
  await fs.writeFile(file,'unchanged disk image bytes');await fs.writeFile(file+'/..namedfork/rsrc',fork);
  execFileSync('/usr/bin/SetFile',['-a','C',file]);
  assert.equal(await fs.readFile(file,'utf8'),'unchanged disk image bytes');
- const resource=execFileSync('/usr/bin/DeRez',['-only','icns',file],{encoding:'utf8'});
+ const resource=execFileSync('/usr/bin/DeRez',['-only','icns',file],{encoding:'utf8',maxBuffer:16*1024*1024});
  assert.match(resource,/-16455/u);assert(resource.includes('6963 6E73'));
  execFileSync('/usr/bin/ditto',['-c','-k','--rsrc','--sequesterRsrc',file,zip]);
  execFileSync('/usr/bin/ditto',['-x','-k','--rsrc',zip,restored]);
