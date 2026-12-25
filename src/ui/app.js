@@ -1584,6 +1584,7 @@ function apply(next, animate = true) {
     signinCurrentTimer = undefined;
   }
   if (previous?.connected && !state.connected) {
+    fileThumbnails.clear();
     clearSyncNotice();
     for (const kind of Object.keys(players)) {
       stopMedia(kind);
@@ -1763,6 +1764,9 @@ function drawTiles() {
 let appearanceLabelAnimations = [];
 function drawAppearanceControl() {
   const scale = state.uiScale || 100;
+  $('settings-video-streaming').checked = !!state.videoStreaming;
+  $('settings-media-server').value = state.mediaServerUrl || 'https://sonacai.o-r.kr';
+  $('settings-media-server').disabled = !state.videoStreaming;
   $('settings-ui-scale').value = scale;
   $('settings-ui-scale-value').textContent = scale + '%';
   const toggle = $('settings-appearance');
@@ -1804,6 +1808,7 @@ function drawSettings() {
   $('settings-version').textContent = state.versionLabel || '';
   $('settings-tray').checked = !!state.trayVisible;
   $('settings-launch').checked = !!state.launchAtLogin;
+  $('settings-background').checked = !!state.backgroundExecution;
   drawAppearanceControl();
   $('settings-sync-conflict-ask').checked = state.syncConflictPolicy !== 'keep' && state.syncConflictPolicy !== 'replace';
   $('settings-sync-conflict-policy').disabled = $('settings-sync-conflict-ask').checked;
@@ -1825,7 +1830,10 @@ function drawSettings() {
   $('settings-server-logout').hidden = !state.aiEmail;
   $('settings-server-logout').textContent = state.usageMode === 'nas' ? 'AI 로그아웃' : '서버 업데이터 로그아웃';
   $('usage-edit').hidden = connected;
-  $('uninstall-mac').hidden = api.platform !== 'darwin' || !state.packaged;
+  $('uninstall-mac').hidden = !['darwin', 'win32'].includes(api.platform) || !state.packaged;
+  $('uninstall-mac').textContent = api.platform === 'win32' ? 'Windows 앱 제거 열기' : '런처 삭제';
+  $('uninstall-help').hidden = $('uninstall-mac').hidden;
+  $('uninstall-help').textContent = api.platform === 'win32' ? 'Windows 설정에서 소낙 런처를 제거하면 내부 데이터 삭제 여부를 묻습니다. 설정을 보관하거나 함께 삭제할 수 있습니다.' : '앱만 삭제하거나 로그인·설정·메일·AI 대화·캐시·내장 서버 데이터를 함께 삭제할 수 있습니다. NAS 원본과 별도 동기화·다운로드 파일은 유지됩니다.';
   for (const kind of Object.keys(players)) {
     $('settings-' + kind + '-folder').textContent = settings?.mediaFolders?.[kind] || '지정되지 않음';
   }
@@ -2157,6 +2165,8 @@ async function openEntry(file) {
   }
 }
 
+const fileThumbnails = window.createFileThumbnails({ load: (source, folder, item) => api.thumbnail(source, folder, item) });
+
 function fileIcon(file) {
   if (file.directory) return 'files';
   const extension = file.name.split('.').at(-1).toLowerCase();
@@ -2182,7 +2192,10 @@ function fileLabel(file, className) {
       }
     });
   }
-  label.append(icon(fileIcon(file), '#a9c6f8'), make('span', file.name));
+  const art = make('span', '', 'file-art');
+  art.append(icon(fileIcon(file), '#a9c6f8'));
+  label.append(art, make('span', file.name));
+  fileThumbnails.observe(art, file, browserMode, browserPath);
   return label;
 }
 
@@ -2210,6 +2223,7 @@ function fileCard(file) {
 }
 
 function renderFiles() {
+  fileThumbnails.reset(JSON.stringify([state.profile?.provider, state.profile?.url, state.profile?.user]));
   closeFileMenu();
   const grid = browserView === 'grid';
   $('file-table').hidden = grid;
@@ -2343,6 +2357,7 @@ function enterBrowser(mode, path, fromDialog) {
 }
 
 function resetBrowser() {
+  fileThumbnails.reset();
   closeFileMenu(false, true);
   hideFileToolbarTip();
   browseGeneration++;
@@ -2632,7 +2647,7 @@ function stopMedia(kind) {
     playback.removeAttribute('src');
     playback.load();
   }
-  if (kind === 'video') { clearSubtitle(); showVideoLoading(); }
+  if (kind === 'video') { player.stream?.destroy();player.stream=undefined;clearSubtitle(); showVideoLoading(); }
   if (id) void api.closePreview(id).catch(() => {});
 }
 
@@ -2848,19 +2863,24 @@ async function playMedia(kind, entry) {
   drawVideoSubtitles();
   const playback = $(kind + '-playback');
   try {
-    const { url } = await api.mediaPlay(id, kind, entry.folder || player.folder, entry.path, undefined, undefined, entry.source || 'remote');
+    const item = await api.mediaPlay(id, kind, entry.folder || player.folder, entry.path, undefined, undefined, entry.source || 'remote');
     if (player.id !== id) {
       void api.closePreview(id).catch(() => {});
       return;
     }
-    playback.src = url;
+    const {attachVideoSource} = await import('./media/video-stream.mjs');
+    if (player.id !== id) { void api.closePreview(id).catch(() => {}); return; }
+    player.stream = attachVideoSource(playback,item,error=>{if(player.id===id){showVideoLoading();notice('video-status',error.message,true);}});
+    await player.stream.ready;
+    if (player.id !== id) return;
+    if (item.playbackNote) notice('video-status',item.playbackNote);
     drawMediaList(kind);
     const subtitle = matchingVideoSubtitle(entry);
     if (subtitle) selectNasSubtitle(subtitle.path);
     try {
       await playback.play();
     } catch (error) {
-      if (player.id !== id || !/\.mkv$/iu.test(entry.name) || error.name === 'NotAllowedError') throw error;
+      if (player.id !== id || item.protocol === 'hls' || !/\.mkv$/iu.test(entry.name) || error.name === 'NotAllowedError') throw error;
       playback.removeAttribute('src');
       playback.load();
       notice('video-status');
@@ -4076,8 +4096,9 @@ function closeSettings() {
   else $(state.usageMode==='mail'?'mail-back':'signin-settings').focus();
   settingsTrigger = undefined;
 }
+$('settings-background-now').addEventListener('click', busy($('settings-background-now'), async () => apply(await api.sendBackground()), error => toast(error.message)));
 const uninstallMac = $('uninstall-mac');
-uninstallMac.addEventListener('click', busy(uninstallMac, () => api.uninstallMac(), error => toast(error.message)));
+uninstallMac.addEventListener('click', busy(uninstallMac, () => api.uninstallLauncher(), error => toast(error.message)));
 $('settings-back').addEventListener('click', () => navigate(closeSettings));
 const reportSettings = error => notice('account-error', error.message, true);
 $('settings-sync-remove').addEventListener('click', busy($('settings-sync-remove'), async () => {
@@ -4118,6 +4139,9 @@ uiScaleControl.addEventListener('input', () => {
 uiScaleControl.addEventListener('change', busy(uiScaleControl, async () => {
   apply(await api.setPreference('uiScale', Number(uiScaleControl.value)));
 }, error => { drawSettings(); reportSettings(error); }));
+$('settings-media-server').addEventListener('change',busy($('settings-media-server'),async()=>{
+  apply(await api.setPreference('mediaServerUrl',$('settings-media-server').value.trim()));
+},error=>{drawSettings();reportSettings(error);}));
 $('settings-appearance').addEventListener('click',busy($('settings-appearance'),async()=>{
   apply(await api.setPreference('lightMode',!state.lightMode));
   const toggle = $('settings-appearance');
@@ -4125,7 +4149,7 @@ $('settings-appearance').addEventListener('click',busy($('settings-appearance'),
   void toggle.offsetWidth;
   toggle.classList.add('pulse');
 },error=>{drawSettings();reportSettings(error);}));
-for (const [id, name] of [['settings-tray', 'trayVisible'], ['settings-launch', 'launchAtLogin'],
+for (const [id, name] of [['settings-tray', 'trayVisible'], ['settings-launch', 'launchAtLogin'], ['settings-background', 'backgroundExecution'], ['settings-video-streaming', 'videoStreaming'],
   ['settings-auto-sync', 'automaticSync'], ['settings-skip-file-confirmations', 'skipFileConfirmations'], ['settings-skip-extract-confirmation', 'skipExtractConfirmation'], ['account-writes', 'remoteWrites']]) {
   const control = $(id);
   control.addEventListener('change', busy(control, async () => {
@@ -4578,10 +4602,10 @@ function canDropOnNas() {
 function nasDropDestination(event, local, drag) {
   if (!canDropOnNas()) return;
   const folder = event.target.closest('[data-drop-folder]');
-  if (folder) {
+  if (folder && (!local || event.target.closest('[data-file-path]')?.closest('[data-drop-folder]') === folder)) {
     const path = folder.dataset.dropFolder;
     if (path === '/' || (!local && (!drag || path === drag.folder || drag.paths.some(source => path === source || path.startsWith(source + '/'))))) return;
-    return { path, element: folder };
+    return { path, element: folder, folder: local };
   }
   if (local && browserPath !== '/') return { path: browserPath, element: $('browser-results') };
 }
@@ -4614,31 +4638,55 @@ window.createNasFileDrag({
   drop: moveNasDrag, highlight: highlightNasDrop, clear: clearNasDropTarget, report: toast
 });
 
+const nasUploadHint = make('div', '', 'nas-upload-drop-hint');
+nasUploadHint.hidden = true;
+nasUploadHint.setAttribute('role', 'status');
+document.body.append(nasUploadHint);
+const nasUploadDrop = window.createNasUploadDrop({
+  change(target, pending) {
+    clearNasDropTarget();
+    if (!canDropOnNas()) { nasUploadHint.hidden = true; return; }
+    nasUploadHint.hidden = !target && !pending;
+    if (pending) {
+      nasUploadHint.textContent = '이 폴더에 올리려면 잠시 멈춘 뒤 놓으세요';
+    } else if (target) {
+      highlightNasDrop(target);
+      nasUploadHint.textContent = (target.folder ? target.path.split('/').at(-1) : '현재 폴더') + '에 업로드';
+    }
+  }
+});
+function finishNasUploadDrop(target, point, files) {
+  const destination = nasUploadDrop.resolve(target, point, true);
+  nasUploadDrop.reset();
+  if (destination) uploadNasFiles(destination.path, files);
+  else if (target?.folder) toast('폴더 위에 잠시 멈춰 업로드 대상 표시가 뜬 뒤 놓으세요.');
+}
 nasDropZone.addEventListener('dragstart', event => {
   if (event.target.closest('[data-file-path]')) event.preventDefault();
 });
 nasDropZone.addEventListener('dragover', event => {
   if (!draggingLocalFiles(event)) return;
   event.preventDefault();
-  const target = nasDropDestination(event, true);
+  const target = nasUploadDrop.resolve(nasDropDestination(event, true), { x: event.clientX, y: event.clientY });
   event.dataTransfer.dropEffect = target ? 'copy' : 'none';
-  clearNasDropTarget(); if (target) highlightNasDrop(target);
 });
 nasDropZone.addEventListener('dragleave', event => {
-  if (!nasDropZone.contains(event.relatedTarget)) clearNasDropTarget();
+  if (!nasDropZone.contains(event.relatedTarget)) nasUploadDrop.reset();
 });
-document.addEventListener('dragend', clearNasDropTarget);
+document.addEventListener('dragend', () => { nasUploadDrop.reset(); clearNasDropTarget(); });
+window.addEventListener('blur', () => nasUploadDrop.reset());
+document.addEventListener('keydown', event => { if (event.key === 'Escape') nasUploadDrop.reset(); });
+document.addEventListener('scroll', () => nasUploadDrop.reset(), true);
 nasDropZone.addEventListener('drop', event => {
   if (!draggingLocalFiles(event)) return;
-  event.preventDefault(); clearNasDropTarget();
-  const target = nasDropDestination(event, true);
-  if (target) uploadNasFiles(target.path, Array.from(event.dataTransfer.files));
+  event.preventDefault();
+  finishNasUploadDrop(nasDropDestination(event, true), { x: event.clientX, y: event.clientY }, Array.from(event.dataTransfer.files));
 });
 for (const type of ['dragover', 'drop']) {
   window.addEventListener(type, event => {
     if (draggingLocalFiles(event)) event.preventDefault();
     if (type === 'drop') {
-      clearNasDropTarget();
+      nasUploadDrop.reset();
       $('ai-form').classList.remove('file-drop-target');
     }
   });
@@ -4900,19 +4948,17 @@ api.state().then(apply).catch(error => {
 // The same attachment/upload flows render their existing progress and errors.
 window.addEventListener('sonac-native-drop', event => {
   const { id, phase = 'drop', position } = event.detail || {};
-  clearNasDropTarget();
-  if (phase === 'leave' || document.querySelector('dialog[open]')) return;
-  const element = position ? document.elementFromPoint(position.x, position.y) : nasDropZone;
-  if (!element) return;
+  if (phase === 'leave' || document.querySelector('dialog[open]')) { nasUploadDrop.reset(); return; }
+  const point = window.nasNativeDropPoint(position, state?.uiScale || 100);
+  const element = point && document.elementFromPoint(point.x, point.y);
+  if (!element) { nasUploadDrop.reset(); return; }
   if (phase === 'drop' && typeof id === 'string' && !$('ai-home').hidden) {
+    nasUploadDrop.reset();
     if (aiDropZone.contains(element)) void attachAiFiles(id);
     return;
   }
-  if (!canDropOnNas() || !nasDropZone.contains(element)) return;
+  if (!canDropOnNas() || !nasDropZone.contains(element)) { nasUploadDrop.reset(); return; }
   const target = nasDropDestination({ target: element }, true);
-  if (!target) return;
-  if (phase === 'over') {
-    nasDropTarget = target.element;
-    nasDropTarget.classList.add('file-drop-target');
-  } else if (phase === 'drop' && typeof id === 'string') uploadNasFiles(target.path, id);
+  if (phase === 'over') nasUploadDrop.resolve(target, point);
+  else if (phase === 'drop' && typeof id === 'string') finishNasUploadDrop(target, point, id);
 });

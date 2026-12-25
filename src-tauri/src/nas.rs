@@ -25,6 +25,7 @@ pub mod github;
 pub mod integrity;
 pub mod layout;
 pub mod media;
+pub mod thumbnails;
 pub mod prompts;
 pub mod preferences;
 pub mod transfers;
@@ -63,6 +64,7 @@ pub struct NasState {
     auth: auth::AuthState,
     pending_usage: Mutex<Option<Value>>,
     media: media::MediaState,
+    thumbnails: thumbnails::ThumbnailState,
     current: Mutex<Option<Arc<NasSession>>>,
     transfers: Mutex<()>,
     pub(crate) settings: Mutex<Option<Value>>,
@@ -512,6 +514,7 @@ fn snapshot(session: Option<&NasSession>, data: &Value) -> Value {
     let mut state = json!({
         "versionLabel":format!("a{}",option_env!("SONAC_RELEASE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))),"packaged":!cfg!(debug_assertions), "usageMode": data["usageMode"], "usageFeatures": features,
         "connected": session.is_some(), "nasProfiles": data["profiles"], "activeProfile": data["activeProfile"], "runningAreas": [],
+        "videoStreaming": data["videoStreaming"] == true, "mediaServerUrl": data["mediaServerUrl"].as_str().unwrap_or("https://sonacai.o-r.kr"),
         "uiScale": settings::ui_scale(&data["uiScale"]), "autoLoginPaused": data["autoLoginPaused"] == true,
         "lightMode": data["lightMode"] == true, "skipFileConfirmations": data["skipFileConfirmations"] == true,
         "syncConflictPolicy": data["syncConflictPolicy"],
@@ -576,11 +579,13 @@ pub async fn nas_preference(
     if name=="automaticSync" {
         let enabled=value.as_bool().ok_or("동기화 설정 값을 확인하세요.")?;let session=connection(&state).await?;let id=session.id();let mut data=app_settings(&app,&state).await?;if data["workspaces"][&id].is_null(){data["workspaces"][&id]=settings::workspace_defaults();}data["workspaces"][&id]["automatic"]=json!(enabled);settings::write(&app,&data)?;*state.settings.lock().await=Some(data);return nas_state(app,state.clone()).await;
     }
-    if matches!(name.as_str(), "trayVisible" | "launchAtLogin") {
+    if matches!(name.as_str(), "trayVisible" | "launchAtLogin" | "backgroundExecution") {
         desktop::preference(&app, &state, &name, value.as_bool().ok_or("설정 값을 확인하세요.")?).await?;
         return nas_state(app, state.clone()).await;
     }
     match name.as_str() {
+        "mediaServerUrl" if value.as_str().is_some_and(|url|endpoint(url).is_ok()) => {}
+        "videoStreaming" if value.is_boolean() => {}
         "uiScale" if value.as_u64().is_some_and(|scale| settings::ui_scale(&value) == scale) => {}
         "syncConflictPolicy" if matches!(value.as_str(), Some("ask" | "keep" | "replace")) => {}
         "lightMode" | "skipFileConfirmations" | "extractInPlace" | "skipExtractConfirmation" if value.is_boolean() => {}

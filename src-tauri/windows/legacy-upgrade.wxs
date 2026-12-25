@@ -65,6 +65,23 @@
 
         <Media Id="1" Cabinet="app.cab" EmbedCab="yes" />
 
+        <!-- Extract a native helper so it still exists after RemoveFiles. Ask only
+             after successful explicit removal; upgrades and /qn preserve data. -->
+        <Binary Id="SonacUninstallHelper" SourceFile="{{main_binary_path}}" />
+        <CustomAction Id="SonacStopForUninstall" BinaryKey="SonacUninstallHelper"
+                      ExeCommand="--uninstall-stop" Return="check" />
+        <CustomAction Id="SonacUninstallSilent" BinaryKey="SonacUninstallHelper"
+                      ExeCommand="--uninstall-cleanup-silent" Execute="commit"
+                      Impersonate="yes" Return="check" />
+        <CustomAction Id="SonacUninstallData" BinaryKey="SonacUninstallHelper"
+                      ExeCommand="--uninstall-cleanup" Execute="commit"
+                      Impersonate="yes" Return="check" />
+        <InstallExecuteSequence>
+            <Custom Action="SonacStopForUninstall" After="InstallValidate">Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+            <Custom Action="SonacUninstallSilent" Before="InstallFinalize">Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND UILevel &lt; 3</Custom>
+            <Custom Action="SonacUninstallData" Before="InstallFinalize">Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND UILevel &gt;= 3</Custom>
+        </InstallExecuteSequence>
+
         {{#if banner_path}}
         <WixVariable Id="WixUIBannerBmp" Value="{{banner_path}}" />
         {{/if}}

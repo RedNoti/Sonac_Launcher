@@ -1,6 +1,8 @@
 //! Disk-backed progressive media cache. The loopback listener exposes only random
 //! per-session resource URLs, never filesystem paths, NAS cookies or credentials.
 use super::*;
+#[path = "media_hls.rs"]
+pub mod hls;
 use axum::{
     body::{Body, Bytes},
     extract::{Path as RoutePath, State as HttpState},
@@ -17,6 +19,7 @@ struct Inner {
     port: Mutex<Option<u16>>,
     token: std::sync::OnceLock<String>,
     jobs: std::sync::Mutex<HashMap<String, Arc<Job>>>,
+    hls_jobs: std::sync::Mutex<HashMap<String, Arc<hls::HlsJob>>>,
 }
 struct Job {
     file: tempfile::TempPath,
@@ -44,6 +47,7 @@ impl Job {
 }
 impl MediaState {
     pub fn clear(&self) {
+        if let Ok(mut jobs)=self.0.hls_jobs.lock(){for job in jobs.values(){job.cancel();}jobs.clear();}
         if let Ok(mut jobs) = self.0.jobs.lock() {
             for job in jobs.values() {
                 job.cancel();
@@ -52,6 +56,7 @@ impl MediaState {
         }
     }
     fn close(&self, id: &str) {
+        if let Ok(mut jobs)=self.0.hls_jobs.lock(){if let Some(job)=jobs.remove(id){job.cancel();}}
         if let Ok(mut jobs) = self.0.jobs.lock() {
             if let Some(job) = jobs.remove(id) {
                 job.cancel();
@@ -71,6 +76,7 @@ impl MediaState {
             let bound = listener.local_addr().map_err(|e| e.to_string())?.port();
             let router = Router::new()
                 .route("/{token}/{id}", get(serve))
+                .route("/{token}/{id}/hls/{*asset}", get(hls::serve_hls))
                 .with_state(self.clone());
             tauri::async_runtime::spawn(async move {
                 let _ = axum::serve(listener, router).await;
@@ -233,7 +239,7 @@ fn format(filename: &str) -> Option<(&'static str, &'static str, u64)> {
     };
     Some((kind, mime, limit * 1024 * 1024))
 }
-async fn entry(
+pub(super) async fn entry(
     app: &AppHandle,
     state: State<'_, NasState>,
     source: &str,

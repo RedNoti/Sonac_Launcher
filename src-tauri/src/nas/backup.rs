@@ -9,7 +9,7 @@ const FIELDS: &[&str] = &[
     "usageMode", "usageFeatures", "profiles", "activeProfile", "workspaces", "uiScale",
     "lightMode", "skipFileConfirmations", "extractInPlace", "extractPromptPreference",
     "syncConflictPolicy", "syncSchedule", "terminalCommands", "serverFiles", "monitoring",
-    "launchAtLogin", "hideMenuBarIcon",
+    "launchAtLogin", "backgroundExecution", "hideMenuBarIcon", "videoStreaming", "mediaServerUrl",
 ];
 fn scrub(value: &mut Value) {
     match value {
@@ -44,7 +44,7 @@ fn restore(current: &Value, backup: &Value) -> Result<Value> {
     if !config["usageMode"].is_null() && !matches!(config["usageMode"].as_str(), Some("nas" | "server" | "both" | "mail")) {
         return Err("백업의 사용 용도를 확인하세요.".into());
     }
-    for field in ["lightMode", "skipFileConfirmations", "extractInPlace", "launchAtLogin", "hideMenuBarIcon"] {
+    for field in ["lightMode", "skipFileConfirmations", "extractInPlace", "launchAtLogin", "backgroundExecution", "hideMenuBarIcon"] {
         if config.get(field).is_some_and(|value| !value.is_boolean()) {
             return Err("백업의 화면 및 동작 설정을 확인하세요.".into());
         }
@@ -116,6 +116,7 @@ fn restore(current: &Value, backup: &Value) -> Result<Value> {
         }
     }
     updated["uiScale"] = json!(settings::ui_scale(&updated["uiScale"]));
+    if updated["mediaServerUrl"]!=current["mediaServerUrl"] { updated["videoStreaming"]=json!(false); }
     updated["autoLoginPaused"] = json!(true);
     Ok(updated)
 }
@@ -167,6 +168,7 @@ pub async fn nas_settings_backup(app: AppHandle, state: State<'_, NasState>, act
     *state.pending_usage.lock().await=None;
     if let Some(window)=app.get_webview_window("main"){let _=window.set_zoom(settings::ui_scale(&updated["uiScale"]) as f64/100.0);}
     desktop::preference(&app,&state,"trayVisible",updated["hideMenuBarIcon"]!=true).await?;
+    desktop::preference(&app,&state,"backgroundExecution",updated["backgroundExecution"].as_bool().unwrap_or(updated["hideMenuBarIcon"]!=true)).await?;
     desktop::preference(&app,&state,"launchAtLogin",updated["launchAtLogin"]==true).await?;
     drop(_login);drop(_transfer);drop(_server);
     Ok(json!({"state":nas_state(app,state.clone()).await?}))
@@ -182,6 +184,13 @@ mod tests {
         let backup=export(&original);let text=backup.to_string();assert!(!text.contains("private"));assert!(!text.contains("never-export"));
         let restored=restore(&json!({}),&backup).unwrap();assert_eq!(restored["uiScale"],125);assert_eq!(restored["profiles"][0]["saved"],false);assert_eq!(restored["workspaces"][&id]["remote"],"/work");assert_eq!(restored["autoLoginPaused"],true);
         let same_pc=restore(&original,&backup).unwrap();assert_eq!(same_pc["profiles"][0]["saved"],true);assert_eq!(same_pc["workspaces"][&id]["integrityKey"],"private");assert_eq!(same_pc["firebaseAccount"],original["firebaseAccount"]);
+    }
+    #[test]
+    fn imported_media_origin_requires_explicit_streaming_opt_in() {
+        let current=json!({"mediaServerUrl":"https://media.example.test","videoStreaming":true});
+        let other=json!({"format":"sonac-launcher-settings","version":1,"settings":{"mediaServerUrl":"https://other.example.test","videoStreaming":true}});
+        assert_eq!(restore(&current,&other).unwrap()["videoStreaming"],false);
+        let same=export(&current);assert_eq!(restore(&current,&same).unwrap()["videoStreaming"],true);
     }
     #[test]
     fn rejects_invalid_backup_and_ignores_injected_credentials() {

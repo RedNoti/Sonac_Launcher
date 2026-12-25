@@ -1,7 +1,7 @@
 {
   "name": "sonac_launcher",
   "productName": "sonac launcher",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Windows·macOS·Linux용 개인 파일 런처",
   "private": true,
   "scripts": {
@@ -19,12 +19,13 @@
   "dependencies": {
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
-    "pdfjs-dist": "6.5.438",
-    "fflate": "0.8.3"
+    "fflate": "0.8.3",
+    "hls.js": "1.7.5",
+    "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1",
     "undici": "8.13.1"
   },
-  "releaseVersion": "0.7.0"
+  "releaseVersion": "0.7.1"
 }

@@ -16,6 +16,8 @@ await cp(url(bridge), url(stage + 'bridge.js'));
 await mkdir(url(stage + 'vendor'), { recursive: true });
 for (const [source, target] of [
   ['fflate/esm/browser.js', 'fflate.mjs'],
+  ['hls.js/dist/hls.mjs', 'hls.mjs'],
+  ['hls.js/LICENSE', 'hls.LICENSE.txt'],
   ['@xterm/xterm/lib/xterm.mjs', 'xterm.mjs'],
   ['@xterm/addon-fit/lib/addon-fit.mjs', 'fit.mjs'],
   ['@xterm/xterm/css/xterm.css', 'xterm.css']

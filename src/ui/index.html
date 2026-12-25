@@ -17,6 +17,8 @@
   <script defer src="server/dashboard.js"></script>
   <script defer src="nas/admin-ui.js"></script>
   <script defer src="nas/file-drag.js"></script>
+  <script defer src="nas/file-thumbnails.js"></script>
+  <script defer src="nas/upload-drop.js"></script>
   <script defer src="shared/home-layout.js"></script>
   <script defer src="shared/select-controls.js"></script>
   <script defer src="shared/server-project-menu.js"></script>
@@ -602,6 +604,14 @@
       </svg>
     </button>
           </div>
+          <label class="setting-option">
+            <span>영상 서버 분할 재생 <small>소낙 서버에서 작은 구간을 변환합니다. 새로 여는 영상부터 적용합니다. 최대 1080p·30fps이며, 끄면 기존 원본 재생을 사용합니다.</small></span>
+            <input id="settings-video-streaming" class="setting-switch" type="checkbox" role="switch">
+          </label>
+          <label class="setting-option media-server-option" for="settings-media-server">
+            <span>영상 서버 주소 <small>서버 계정 로그인과 관리자에게 허용된 NAS 라이브러리가 필요합니다.</small></span>
+            <input id="settings-media-server" type="url" placeholder="https://sonacai.o-r.kr" spellcheck="false" autocomplete="off">
+          </label>
           <label class="setting-option ui-scale-option" for="settings-ui-scale">
             <span>화면 크기 <small>아이콘과 글자를 함께 조절합니다.</small></span>
             <span class="ui-scale-control"><input id="settings-ui-scale" type="range" min="80" max="140" step="5" value="100"><output id="settings-ui-scale-value" for="settings-ui-scale">100%</output></span>
@@ -610,6 +620,11 @@
             <span><span id="settings-tray-label">메뉴 막대 아이콘 표시</span> <small>아이콘에서 런처를 다시 열 수 있습니다.</small></span>
             <input id="settings-tray" class="setting-switch" type="checkbox" role="switch">
           </label>
+          <label class="setting-option">
+            <span>창을 닫아도 백그라운드 실행 <small>동기화·서버 작업을 유지합니다. 완전히 종료하려면 트레이 메뉴에서 종료하세요.</small></span>
+            <input id="settings-background" class="setting-switch" type="checkbox" role="switch">
+          </label>
+          <div class="setting-option"><span>백그라운드로 보내기 <small>메뉴 막대·트레이 아이콘에서 다시 열 수 있습니다.</small></span><button id="settings-background-now" type="button" class="secondary">백그라운드 실행</button></div>
           <label class="setting-option">
             <span>PC 로그인 시 자동 시작</span>
             <input id="settings-launch" class="setting-switch" type="checkbox" role="switch">
@@ -645,6 +660,7 @@
           </div>
         </div>
         <div class="settings-actions"><button id="usage-edit" type="button">사용할 기능 변경</button>
+          <div id="uninstall-help" class="muted" hidden>로그인·설정·캐시까지 지우려면 앱 및 로컬 데이터 삭제를 선택하세요. NAS 원본과 별도 동기화·다운로드 파일은 유지됩니다.</div>
           <button id="uninstall-mac" type="button" class="danger" hidden>런처 삭제</button>
         </div>
       </section>

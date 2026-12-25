@@ -4615,13 +4615,14 @@ dependencies = [
 
 [[package]]
 name = "sonac-launcher"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "async-stream",
  "axum",
  "base64 0.22.1",
  "cfb",
  "chrono",
+ "dirs 6.0.0",
  "dotenvy",
  "dunce",
  "ed25519-dalek",

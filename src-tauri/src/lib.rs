@@ -5,6 +5,7 @@ mod nas;
 mod settings;
 mod terminal;
 mod update_scripts;
+mod uninstall;
 
 #[tauri::command]
 fn preview_state() -> Value {
@@ -45,6 +46,11 @@ fn preview_files(folder: &str) -> Vec<Value> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os="macos")]
+    if let Some(pid)=std::env::args().skip_while(|arg|arg!="--uninstall-cleanup-mac").nth(1){std::process::exit(uninstall::mac_cleanup(&pid));}
+    #[cfg(windows)]
+    if std::env::args().any(|arg|matches!(arg.as_str(),"--uninstall-cleanup"|"--uninstall-cleanup-silent")) {std::process::exit(uninstall::windows_cleanup(std::env::args().any(|arg|arg=="--uninstall-cleanup-silent")));}
+
     let builder = tauri::Builder::default();
     // Migration and isolated package probes must keep their own command process.
     #[cfg(desktop)]
@@ -52,7 +58,8 @@ pub fn run() {
         || std::env::var_os("SONAC_UPGRADE_SMOKE_OUTPUT").is_some() {
         builder
     } else {
-        builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if args.iter().any(|arg|arg=="--uninstall-stop"){app.exit(0);return;}
             use tauri::Manager;
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
@@ -68,6 +75,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
 
         .setup(|app| {
+            #[cfg(windows)]
+            if std::env::args().any(|arg|arg=="--uninstall-stop"){app.handle().exit(0);return Ok(());}
             #[cfg(desktop)]
             if let Some(output) = std::env::var_os("SONAC_UPGRADE_SMOKE_OUTPUT") {
                 let migrated = settings::load(app.handle())?;
@@ -125,6 +134,8 @@ pub fn run() {
             terminal::terminal_commands,
             nas::nas_state,
             nas::desktop::uninstall_mac,
+            nas::desktop::uninstall_launcher,
+            nas::desktop::desktop_background,
             nas::updater::update_check,
             nas::updater::update_install,
             nas::server::server_action,
@@ -138,6 +149,7 @@ pub fn run() {
             nas::auth::firebase_logout,
             nas::auth::firebase_restore,
             nas::media::media_open,
+            nas::media::hls::media_video_open,
             nas::media::media_compatible,
             nas::media::media_close,
             nas::media::media_folder,
@@ -152,6 +164,7 @@ pub fn run() {
             nas::nas_list,
             nas::nas_remote_writes,
             nas::nas_preference,
+            nas::thumbnails::nas_thumbnail,
             nas::backup::nas_settings_backup,
             nas::prompts::nas_prompt_answer,
             nas::workspace::nas_workspace,
@@ -183,6 +196,8 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("failed to start the sonac launcher")
         .run(|app,event| {
+            #[cfg(target_os="macos")]
+            if matches!(event,tauri::RunEvent::Reopen{..}){use tauri::Manager;if let Some(window)=app.get_webview_window("main"){let _=window.show();let _=window.unminimize();let _=window.set_focus();}}
             if matches!(event,tauri::RunEvent::Exit) {
                 use tauri::Manager;
                 nas::server::shutdown(&app.state::<nas::NasState>());
