@@ -155,6 +155,19 @@ pub(crate) fn endpoint(input: &str) -> Result<Url> {
     Ok(url)
 }
 
+// Shorthand DSM DDNS uses its HTTPS management port. Explicit URLs are preserved.
+// Other domains retain standard HTTPS, including reverse-proxied NAS hosts.
+fn nas_endpoint(input: &str) -> Result<Url> {
+    let mut url = endpoint(input)?;
+    let address = if input.trim().contains("://") { input.trim().to_owned() } else { format!("https://{}",input.trim()) };
+    let authority = address.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("");
+    let explicit_port = authority.rsplit_once(':').is_some_and(|(_,port)| !port.is_empty() && port.bytes().all(|c| c.is_ascii_digit()));
+    if !input.trim().contains("://") && url.host_str().is_some_and(|host| host.ends_with(".synology.me")) && !explicit_port {
+        url.set_port(Some(5001)).map_err(|_| "NAS port is invalid")?;
+    }
+    Ok(url)
+}
+
 fn valid_component(name: &str) -> bool {
     !name.is_empty()
         && name != "."
@@ -257,7 +270,7 @@ impl NasSession {
     async fn login(input: &LoginInput, secret: &credentials::NasSecret) -> Result<Self> {
         if input.provider=="webdav" {return dav::login(input,secret).await;}
         if input.provider!="synology" {return Err("저장소 종류를 확인하세요.".into());}
-        let profile = endpoint(&input.url)?;
+        let profile = nas_endpoint(&input.url)?;
         let origin = tls::quick_connect(&profile).await?;
         let name = input.name.trim();
         let user = input.user.trim();
@@ -742,7 +755,7 @@ async fn nas_login_inner(
     let url = if input.provider == "webdav" {
         dav::endpoint(&input.url)?.to_string()
     } else {
-        endpoint(&input.url)?.origin().ascii_serialization()
+        nas_endpoint(&input.url)?.origin().ascii_serialization()
     };
     let id = settings::storage_profile_id(&input.provider, &url, input.user.trim());
     let edit_id = input
@@ -989,6 +1002,24 @@ mod tests {
         assert_eq!(endpoint("https://sample.quickconnect.to").unwrap().host_str(), Some("sample.quickconnect.to"));
     }
 
+    #[test]
+    fn nas_addresses_accept_bare_hosts_and_infer_only_dsm_ddns_ports() {
+        for (input, expected) in [
+            ("sonaccloud.com", "https://sonaccloud.com/"),
+            (" https://sonaccloud.com/ ", "https://sonaccloud.com/"),
+            ("vuzagroup.synology.me", "https://vuzagroup.synology.me:5001/"),
+            ("https://vuzagroup.synology.me/", "https://vuzagroup.synology.me/"),
+            ("vuzagroup.synology.me:5001", "https://vuzagroup.synology.me:5001/"),
+            ("https://vuzagroup.synology.me:443/", "https://vuzagroup.synology.me/"),
+            ("https://vuzagroup.synology.me:8443/", "https://vuzagroup.synology.me:8443/"),
+            ("quickconnect.to/Sample", "https://sample.quickconnect.to/"),
+            ("sample.quickconnect.to", "https://sample.quickconnect.to/"),
+            ("192.168.0.10:5001", "https://192.168.0.10:5001/"),
+            ("vuzagroup.synology.me.example.test", "https://vuzagroup.synology.me.example.test/"),
+        ] { assert_eq!(nas_endpoint(input).unwrap().as_str(),expected,"{input}"); }
+        for input in ["http://sonaccloud.com", "https://user:password@sonaccloud.com", "https://sonaccloud.com/webapi", "https://sonaccloud.com/?token=secret"] { assert!(nas_endpoint(input).is_err()); }
+        assert_eq!(endpoint("vuzagroup.synology.me").unwrap().port(),None);
+    }
     #[test]
     fn discovery_cannot_send_login_credentials_outside_webapi() {
         let origin = endpoint("nas.example.test").unwrap();

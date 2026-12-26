@@ -124,7 +124,7 @@
             <input name="name" form="login-form" placeholder="예: 작업실 NAS" maxlength="48" required>
           </label>
           <label id="address-label">DSM 주소 또는 QuickConnect 주소
-            <input name="url" form="login-form" inputmode="url" placeholder="nas.example.com:5001" required spellcheck="false">
+            <input name="url" form="login-form" inputmode="url" placeholder="nas.example.com 또는 이름.synology.me" autocomplete="url" autocapitalize="none" required spellcheck="false">
           </label>
           <label>사용자 이름
             <input name="user" autocomplete="username" required spellcheck="false">
@@ -591,6 +591,11 @@
           <button id="account-switch" type="button" hidden>NAS 전환</button>
           <button id="logout-button" class="danger" type="button" hidden>NAS 로그아웃</button>
           <button id="settings-server-logout" class="danger" type="button" hidden>서버 업데이터 로그아웃</button>
+        </div>
+        <h3 id="settings-features-title">사용할 기능</h3>
+        <div class="settings-group" role="group" aria-labelledby="settings-features-title">
+          <label class="setting-option"><span>메일 <small>메일 계정을 연결하고 런처에서 확인합니다.</small></span><input id="settings-feature-mail" class="setting-switch" type="checkbox" role="switch"></label>
+          <label class="setting-option"><span>서버 업데이터 <small>서버 프로젝트를 등록하고 실행·업데이트합니다.</small></span><input id="settings-feature-server" class="setting-switch" type="checkbox" role="switch"></label>
         </div>
       </section>
       <section id="settings-launcher" class="settings-section" aria-labelledby="settings-launcher-title" hidden>

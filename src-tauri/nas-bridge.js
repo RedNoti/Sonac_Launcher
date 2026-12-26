@@ -125,6 +125,7 @@
     mailAttachPick: (id, tokens = []) => mail('attachPick', { id, tokens }),
     mailAttachNas: (id, folder, filename, tokens = []) => mail('attachNas', { id, folder, filename, tokens }),
     mailAttachRelease: (id, tokens = []) => mail('attachRelease', { id, tokens }),
+    setUsageFeature: (name, enabled) => call('usage_feature', { name, enabled }),
     setUsageMode: (selection, preparing = false) => call('usage_mode', { selection, preparing }),
     checkUpdate: () => call('update_check'),
     uninstallMac: () => prompted('uninstall_mac', {}),

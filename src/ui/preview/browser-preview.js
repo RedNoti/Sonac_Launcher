@@ -36,6 +36,13 @@
     browserPreview: true,
     platform: /Mac/u.test(navigator.platform) ? 'darwin' : 'win32',
     state: async () => session,
+    setUsageFeature: async (name, enabled) => {
+      const current = session.usageFeatures || ({nas:['nas','mail'],both:['nas','server','mail'],server:['server'],mail:['mail']})[session.usageMode] || [];
+      const selected = ['nas','server','mail'].filter(key => key === name ? enabled : current.includes(key));
+      if (!selected.length) throw new Error('사용할 기능을 하나 이상 선택하세요.');
+      const usageMode = selected.includes('nas') ? selected.includes('server') ? 'both' : 'nas' : selected.includes('server') ? 'server' : 'mail';
+      return setSession({usageMode,usageFeatures:selected,serverUpdaterAccount:selected.includes('server') && session.aiEmail ? account : null});
+    },
     setUsageMode: async (selection, preparing) => {
       if(preparing)return session;
       if(!Array.isArray(selection))return setSession({usageMode:selection});

@@ -1900,7 +1900,11 @@ tr.file-drop-target > td { background: var(--selection); }
 .usage-step h1 { font-size: 40px; line-height: 1.2; letter-spacing: -1.5px; }
 .usage-account h1, .usage-address h1 { font-size: 34px; }
 .usage-step > p { margin: 12px 0 0; font-size: 16px; line-height: 1.55; color: var(--muted); }
-.usage-card[data-stage="done"] { height: min(640px, calc(100dvh - var(--titlebar-height, 0px) - 40px)); }
+.usage-card[data-stage="done"] { display: flex; flex-direction: column; gap: 0; height: auto; max-height: calc(100dvh - var(--titlebar-height, 0px) - 40px); --usage-inline: 42px; }
+.usage-card[data-stage="done"] .usage-steps { position: relative; inset: auto; flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.usage-card[data-stage="done"] .usage-complete { position: relative; inset: auto; overflow: visible; }
+.usage-card[data-stage="done"] .usage-controls { position: static; flex: none; margin: 0 var(--usage-inline) 42px; }
+.usage-card[data-stage="done"] #usage-error { position: static; margin: 0 var(--usage-inline) 16px; }
 .usage-step.usage-complete { justify-content: flex-start; padding-block: 24px; overflow-y: auto; }
 .usage-complete .usage-check { width: 44px; height: 44px; margin-bottom: 12px; }
 .usage-complete h1 { font-size: clamp(24px, 3vw, 32px); }
@@ -1960,6 +1964,8 @@ tr.file-drop-target > td { background: var(--selection); }
 @keyframes setup-notice-content { 0%,16%,92%,100% { opacity:0; } 24%,82% { opacity:1; } }
 @media (max-width: 560px) {
  .usage-card { border-radius: 28px; }
+ .usage-card[data-stage="done"] { --usage-inline: 22px; }
+ .usage-card[data-stage="done"] .usage-controls { margin-bottom: 30px; }
  .usage-step, .usage-step.usage-account { padding-inline: 22px; }
  .usage-step h1 { font-size: 28px; }
  .usage-account h1, .usage-address h1 { font-size: 26px; }

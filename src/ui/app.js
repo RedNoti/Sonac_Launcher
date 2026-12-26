@@ -187,6 +187,7 @@ let aiStatusTimer;
 let aiHistoryLoad;
 let aiTitleTimer;
 let selectedNas;
+let featureSaving = false;
 
 function showOtp(visible) {
   const form = elements('login-form');
@@ -347,6 +348,7 @@ function drawMailBadge() {
 function showPage() {
   const choosing = !state.usageMode || editingUsage;
   const standaloneMail = state.usageMode === 'mail';
+  const serverSignin = servicePage === 'server' && enabledFeatures().includes('server') && !state.serverUpdaterAccount;
   const showServer = !!state.serverUpdaterAccount && servicePage === 'server' && !mailOpen;
   const showSettings = settingsOpen && !choosing && !browserMode;
   const aiOpen = servicePage === 'ai' && (state.connected || state.serverUpdaterAccount);
@@ -365,7 +367,7 @@ function showPage() {
   }
   const signin = $('signin');
   signin.dataset.serverOnly = String(state.usageMode === 'server');
-  signin.hidden = choosing || standaloneMail || showSettings || !!(state.connected || showServer || aiOpen);
+  signin.hidden = choosing || standaloneMail || showSettings || (!serverSignin && !!(state.connected || showServer || aiOpen));
   $('nas-selection-title').textContent = state.usageMode === 'server' ? '서비스 선택' : '저장소 선택';
   $('nas-profiles').hidden = choosing && usageStep === 2 ? usageConnection === 'server' : state.usageMode === 'server';
   $('signin-services').hidden = state.usageMode === 'nas';
@@ -393,7 +395,7 @@ function showPage() {
   const wasMailVisible = !$('mail-page').hidden;
   $('mail-page').hidden = !showMail;
   if(wasMailVisible && !showMail)mailUI.hide();
-  const hideHome = showMail || showMusic || showVideo || choosing || showSettings || !state.connected || !!showServer || !!aiOpen || !!browserMode || githubOpen || state.terminalOpen;
+  const hideHome = showMail || showMusic || showVideo || choosing || showSettings || !state.connected || serverSignin || !!showServer || !!aiOpen || !!browserMode || githubOpen || state.terminalOpen;
   if (home.hidden && !hideHome) home.style.setProperty('--tile-page-delay', pageTransition ? '260ms' : '0ms');
   home.hidden = hideHome;
   const terminal = $('terminal-embedded');
@@ -1573,7 +1575,7 @@ function apply(next, animate = true) {
   const openStandaloneMail=nextMailIdentity!==mailIdentity&&standaloneMail;
   mailUI.setStandalone(!state.connected,standaloneMail);
   if(nextMailIdentity!==mailIdentity){mailIdentity=nextMailIdentity;mailOpen=standaloneMail;mailUI.reset();if(mailIdentity&&!standaloneMail)void mailUI.hydrate(mailIdentity);}
-  if(!previous||enabledFeatures(previous).includes('mail')!==features.includes('mail'))drawTiles();
+  if(!previous||JSON.stringify(enabledFeatures(previous))!==JSON.stringify(features))drawTiles();
   $('server-mail').hidden=!features.includes('mail');
   $('signin-mail').hidden=!features.includes('mail')||features.includes('nas');
   $('signin-server').hidden=!features.includes('server');
@@ -1700,6 +1702,9 @@ async function activate(id) {
     if (id === 'dsm') return openBrowser('remote');
     if (Object.hasOwn(players, id)) return openMediaPlayer(id);
     if (id === 'server-update') {
+      if (!enabledFeatures().includes('server')) return;
+      mailOpen = musicOpen = videoOpen = githubOpen = false;
+      browserMode = null;
       const changed = servicePage !== 'server';
       servicePage = 'server';
       notice('server-login-error');
@@ -1754,7 +1759,8 @@ function drawTiles() {
     heading.id = 'group-' + group.id;
     panel.setAttribute('aria-labelledby', heading.id);
     const grid = make('div', '', 'tiles');
-    for (const [id, label, glyph] of group.tiles) {
+    const tiles = group.id === 'services' && enabledFeatures().includes('server') ? [...group.tiles, serverTile] : group.tiles;
+    for (const [id, label, glyph] of tiles) {
       if(id==='mail'&&!enabledFeatures().includes('mail'))continue;
       const item = tile(label, id, () => activate(id), glyph);
       item.style.setProperty('--tile-delay', 100 + index++ * 55 + 'ms');
@@ -1795,6 +1801,10 @@ function drawAppearanceControl() {
 
 function drawSettings() {
   const { profile, settings, connected, github } = state;
+  for (const name of ['mail','server']) {
+    $('settings-feature-' + name).checked = enabledFeatures().includes(name);
+    $('settings-feature-' + name).disabled = featureSaving;
+  }
   $('account-device').textContent = state.device || '—';
   $('account-server').textContent = connected ? profile.url : '연결 안 됨';
   $('account-user').textContent = connected ? profile.user : '';
@@ -2507,6 +2517,7 @@ $('usage-next').addEventListener('click', async () => {
   const stage = usageStage();
   if (stage === 'welcome') return goUsageStage('purpose');
   if (stage === 'nas-address') {
+    normalizeNasAddressInput();
     if (![$('nas-name-label').querySelector('input'), $('address-label').querySelector('input')].every(input => input.reportValidity())) return;
     return goUsageStage('nas-account');
   }
@@ -3564,7 +3575,7 @@ function returnHome() {
     servicePage = undefined;
     showPage();
     animateSigninPanel();
-    $('signin-services').querySelector('.tile')?.focus({ preventScroll: true });
+    (state.connected ? $('groups') : $('signin-services')).querySelector('.tile:has(.server-update)')?.focus({ preventScroll: true });
     return;
   }
   navigate(() => {
@@ -4066,11 +4077,25 @@ for (const [id, save] of [['server-monitor-target', (input, form) => api.serverM
     }, error => notice('server-monitor-error', error.message, true))();
   });
 }
+function normalizeNasAddressInput() {
+  let value = login.url.value.trim();
+  if (!value) return;
+  const bare = !value.includes('://');
+  if (bare) value = 'https://' + value;
+  try {
+    const url = new URL(value);
+    const authority = value.split('://')[1]?.split(/[/?#]/u)[0] || '';
+    if (bare && url.protocol === 'https:' && url.hostname.endsWith('.synology.me') && !/:\d+$/u.test(authority)) url.port = '5001';
+    login.url.value = url.pathname === '/' && !url.search && !url.hash ? url.href.slice(0, -1) : url.href;
+  } catch { login.url.value = value; }
+}
+login.url.addEventListener('blur', normalizeNasAddressInput);
 for (const field of [login.url, login.user, login.pin, login.password]) field.addEventListener('input', savedLoginHint);
 login.remember.addEventListener('change', savedLoginHint);
 $('login-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (!state || (state.connected && usageStep !== 2) || $('login-form').hidden || $('login-form').inert || $('login-button').disabled) return;
+  normalizeNasAddressInput();
   const form = elements('login-form');
   const configuring = usageStep === 2 && usageConnection === 'nas';
   let focus;
@@ -4191,6 +4216,21 @@ const uninstallMac = $('uninstall-mac');
 uninstallMac.addEventListener('click', busy(uninstallMac, () => api.uninstallLauncher(), error => toast(error.message)));
 $('settings-back').addEventListener('click', () => navigate(closeSettings));
 const reportSettings = error => notice('account-error', error.message, true);
+for (const name of ['mail','server']) $('settings-feature-' + name).addEventListener('change', async event => {
+  if (featureSaving) return;
+  const enabled = event.currentTarget.checked;
+  featureSaving = true;
+  notice('account-error');
+  for (const key of ['mail','server']) $('settings-feature-' + key).disabled = true;
+  try {
+    const next = await api.setUsageFeature(name, enabled);
+    if (!enabled && name === 'server' && servicePage === 'server') servicePage = undefined;
+    if (!enabled && name === 'mail') mailOpen = false;
+    apply(next, false);
+  } catch (error) { reportSettings(error); }
+  finally { featureSaving = false; drawSettings(); }
+});
+
 $('settings-sync-remove').addEventListener('click', busy($('settings-sync-remove'), async () => {
   notice('settings-error');
   if (!await api.areaRemove('base')) return;

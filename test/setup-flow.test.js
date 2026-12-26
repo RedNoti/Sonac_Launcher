@@ -37,3 +37,19 @@ test('setup holds the next step hidden during the animation delay instead of sho
   assert.equal(entering.fill,'backwards');assert(entering.delay>0);
   assert.equal(steps[0].hidden,true);assert.equal(steps[1].inert,false);
 });
+
+
+test('NAS form normalizes bare addresses while preserving explicit HTTPS ports',()=>{
+  const input={value:''};const context=vm.createContext({login:{url:input},URL});
+  vm.runInContext(source.slice(source.indexOf('function normalizeNasAddressInput()'),source.indexOf("login.url.addEventListener('blur', normalizeNasAddressInput)")),context);
+  for(const [value,expected] of [
+    ['sonaccloud.com','https://sonaccloud.com'],
+    ['  vuzagroup.synology.me  ','https://vuzagroup.synology.me:5001'],
+    ['vuzagroup.synology.me:5001','https://vuzagroup.synology.me:5001'],
+    ['https://vuzagroup.synology.me:443/','https://vuzagroup.synology.me'],
+    ['https://vuzagroup.synology.me','https://vuzagroup.synology.me'],
+    ['https://vuzagroup.synology.me:8443','https://vuzagroup.synology.me:8443'],
+    ['sample.quickconnect.to','https://sample.quickconnect.to'],
+    ['quickconnect.to/sample','https://quickconnect.to/sample'],
+  ]){input.value=value;context.normalizeNasAddressInput();assert.equal(input.value,expected);}
+});

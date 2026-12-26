@@ -211,3 +211,14 @@ test('NAS sharing forwards the selected item and optional restrictions to Rust',
   const result = await page.api.shareFile('/Shared', '/Shared/영상', 'test-password', '2027-01-31');
   assert.equal(result.url, 'https://nas.test/sharing/example');
 });
+
+
+test('optional app toggles use a native preference without logging out or restarting setup', async () => {
+  const page=bridge(async(command,args)=>{
+    assert.equal(command,'usage_feature');
+    assert.deepEqual(JSON.parse(JSON.stringify(args)),{name:'server',enabled:true});
+    return {connected:true,usageFeatures:['nas','server']};
+  });
+  const result=await page.api.setUsageFeature('server',true);
+  assert.equal(result.connected,true);
+});

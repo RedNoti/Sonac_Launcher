@@ -145,6 +145,7 @@ pub fn run() {
             nas::ai::ai_chat,
             nas::ai::ai_cancel,
             nas::preferences::usage_mode,
+            nas::preferences::usage_feature,
             nas::auth::firebase_login,
             nas::auth::firebase_logout,
             nas::auth::firebase_restore,
