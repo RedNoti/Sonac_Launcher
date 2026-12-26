@@ -2954,9 +2954,10 @@ async function playMedia(kind, entry) {
     }
   } catch (error) {
     if (player.id === id) {
+      error = player.stream?.error || error;
       showVideoLoading();
       const message = error.name === 'NotAllowedError' ? '재생 버튼을 눌러 시작하세요.'
-        : error.name === 'NotSupportedError' ? '이 영상의 코덱을 재생할 수 없습니다.' : error.message;
+        : error.name === 'NotSupportedError' ? '이 영상의 코덱을 재생할 수 없습니다.' : error.name === 'AbortError' ? '영상 재생 시작이 중단됐습니다. 재생 버튼을 눌러 다시 시도하세요.' : error.message;
       notice(kind + '-status', message, true);
     }
   }

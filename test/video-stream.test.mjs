@@ -4,13 +4,13 @@ import {attachVideoSource} from '../src/ui/media/video-stream.mjs';
 function fakeHls(auto=true){
   const instances=[];
   class Hls{
-    static Events={MANIFEST_PARSED:'ready',ERROR:'error'};
+    static Events={MANIFEST_PARSED:'ready',MEDIA_ATTACHED:'attached',ERROR:'error'};
     static ErrorTypes={NETWORK_ERROR:'network'};
     static isSupported(){return true;}
     constructor(config){this.config=config;this.events={};instances.push(this);}
     on(type,callback){this.events[type]=callback;}
     loadSource(url){this.url=url;}
-    attachMedia(video){this.video=video;if(auto)queueMicrotask(()=>this.events.ready());}
+    attachMedia(video){this.video=video;if(auto)queueMicrotask(()=>{this.events.attached();this.events.ready();});}
     destroy(){this.destroyed=true;}
   }
   return {Hls,instances};
@@ -35,4 +35,24 @@ test('fatal segment errors surface as playback errors; normal files keep direct 
 test('native HLS is available as a fallback when MediaSource is absent',async()=>{
   const video={canPlayType:()=> 'maybe'};
   const controller=attachVideoSource(video,{protocol:'hls',url:'http://127.0.0.1/native'},()=>{}, {isSupported:()=>false});await controller.ready;assert.equal(video.src,'http://127.0.0.1/native');controller.destroy();
+});
+
+test('built-in HLS playback avoids MediaSource attachment when available',async()=>{
+  const {Hls,instances}=fakeHls();
+  const video={canPlayType:()=> 'probably'};
+  const controller=attachVideoSource(video,{protocol:'hls',url:'http://127.0.0.1/native'},()=>{},Hls);
+  await controller.ready;
+  assert.equal(video.src,'http://127.0.0.1/native');
+  assert.equal(instances.length,0);
+  controller.destroy();
+});
+
+test('the manifest is loaded only after MediaSource attachment completes',async()=>{
+  const {Hls,instances}=fakeHls(false);const video={};
+  const controller=attachVideoSource(video,{protocol:'hls',url:'http://127.0.0.1/master.m3u8'},()=>{},Hls);
+  assert.equal(video.preload,'auto');
+  assert.equal(instances[0].url,undefined);
+  instances[0].events.attached();
+  assert.equal(instances[0].url,'http://127.0.0.1/master.m3u8');
+  instances[0].events.ready();await controller.ready;controller.destroy();
 });
