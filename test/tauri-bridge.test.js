@@ -201,3 +201,13 @@ test('mail links ask native code for address recognition and pass the explicit p
   await page.api.mailOpenLink(url);
   assert.equal(calls[2][1].input.confirmed, false);
 });
+
+test('NAS sharing forwards the selected item and optional restrictions to Rust', async () => {
+  const page = bridge(async (command, args) => {
+    assert.equal(command, 'nas_share');
+    assert.deepEqual(JSON.parse(JSON.stringify(args)), { folder: '/Shared', selected: '/Shared/영상', password: 'test-password', expires: '2027-01-31' });
+    return { url: 'https://nas.test/sharing/example', path: args.selected };
+  });
+  const result = await page.api.shareFile('/Shared', '/Shared/영상', 'test-password', '2027-01-31');
+  assert.equal(result.url, 'https://nas.test/sharing/example');
+});

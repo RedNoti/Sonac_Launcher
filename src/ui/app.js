@@ -1970,6 +1970,8 @@ function updateSelection() {
     browserPath === '/' && state.profile.provider === 'synology');
   const remote = browserMode === 'remote';
   const writableSelection = remote && state.settings.remoteWrites && browserPath !== '/';
+  $('share-selection').hidden = !remote || state.profile?.provider !== 'synology';
+  $('share-selection').disabled = !single || transferring || loadingFolder;
   $('rename-selection').hidden = !writableSelection;
   $('rename-selection').disabled = !single || transferring || loadingFolder;
   $('extract-selection').hidden = !writableSelection;
@@ -2105,6 +2107,7 @@ const fileToolbarHints = {
   'open-selection': ['선택한 항목 열기', '파일 또는 폴더 1개 선택'],
   'favorite-selection': ['추가 · 제거', '폴더만 선택'],
   'download-selection': ['PC에 저장', '항목 선택'],
+  'share-selection': ['공유 링크 만들기', 'NAS 파일 또는 폴더 1개 선택'],
   'rename-selection': ['이름 변경', '항목 1개 선택'],
   'extract-selection': ['ZIP 해제', 'ZIP 파일 1개 선택'],
   'delete-selection': ['선택 항목 삭제', '항목 선택'],
@@ -4468,6 +4471,46 @@ $('mkdir-form').addEventListener('submit', event => {
   }, error => notice('mkdir-error', error.message, true))();
 });
 $('open-selection').addEventListener('click', () => { void openEntry(selectedFiles()[0]); });
+let shareTarget;
+let sharePending = false;
+$('share-selection').addEventListener('click', () => {
+  if (sharePending) { toast('공유 링크를 만들고 있습니다. 잠시 기다려 주세요.'); return; }
+  const [entry] = selectedFiles();
+  if (!entry) return;
+  shareTarget = { folder: browserPath, path: entry.path };
+  $('share-form').reset();
+  $('share-path').value = entry.path;
+  $('share-url').value = '';
+  $('share-result').hidden = true;
+  $('share-options').open = false;
+  $('share-create').disabled = false;
+  notice('share-error');
+  $('share-dialog').showModal();
+});
+$('share-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (sharePending) return;
+  sharePending = true;
+  notice('share-error');
+  const target = shareTarget;
+  const fields = elements('share-form');
+  void busy(event.submitter ?? $('share-create'), async () => {
+    const result = await api.shareFile(target.folder, target.path, fields.password.value, fields.expires.value);
+    $('share-url').value = result.url;
+    $('share-result').hidden = false;
+    fields.password.value = '';
+    notice('share-error', '공유 링크를 만들었습니다.');
+  }, error => notice('share-error', error.message, true))().finally(() => {
+    sharePending = false;
+    $('share-create').disabled = !$('share-result').hidden;
+  });
+});
+$('share-copy').addEventListener('click', () => {
+  void busy($('share-copy'), async () => {
+    await navigator.clipboard.writeText($('share-url').value);
+    notice('share-error', '링크를 복사했습니다.');
+  }, () => { $('share-url').select(); notice('share-error', '링크를 선택했습니다. 복사 단축키로 복사하세요.'); })();
+});
 let renameTarget;
 $('rename-selection').addEventListener('click', () => {
   const [entry] = selectedFiles();

@@ -59,6 +59,16 @@ test('settings groups, fresh folder paths and subtitle controls work in the real
   assert.equal(await evaluate(`Math.abs(document.querySelector('#settings-sync-policy > span').getBoundingClientRect().left-document.getElementById('settings-sync-conflict-ask').closest('.setting-option').querySelector('span').getBoundingClientRect().left)<1`),true,'Conflict policy text must align with the row above');
   const screenshot=async name=>{const result=await command('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(os.tmpdir(),name),Buffer.from(result.data,'base64'));};
   await until('!pageTransition');
+  await evaluate(`browserMode='remote';browserPath='/Shared';browserEntries=[{name:'영상',path:'/Shared/영상',directory:true},{name:'clip.mp4',path:'/Shared/clip.mp4',directory:false}];selected.clear();selected.add('/Shared/영상');updateSelection();`);
+  assert.equal(await evaluate(`document.getElementById('share-selection').hidden`),false);
+  await evaluate(`window.shareCalls=[];launcher.shareFile=async(...args)=>{shareCalls.push(args);return {url:'https://nas.test/sharing/example'};};document.getElementById('share-selection').click();document.getElementById('share-form').elements.password.value='sample';document.getElementById('share-form').elements.expires.value='2027-01-31';document.getElementById('share-form').requestSubmit(document.getElementById('share-create'));`);
+  await until(`!document.getElementById('share-result').hidden && document.getElementById('share-create').disabled`);
+  assert.deepEqual(await evaluate(`shareCalls[0]`),['/Shared','/Shared/영상','sample','2027-01-31']);
+  assert.equal(await evaluate(`document.getElementById('share-url').value`),'https://nas.test/sharing/example');
+  await evaluate(`document.getElementById('share-dialog').close();selected.clear();selected.add('/Shared/clip.mp4');updateSelection();document.getElementById('share-selection').click();`);
+  assert.equal(await evaluate(`document.getElementById('share-path').value`),'/Shared/clip.mp4');
+  assert.equal(await evaluate(`document.getElementById('share-result').hidden`),true);
+  await evaluate(`document.getElementById('share-dialog').close();browserMode=null;selected.clear();updateSelection();`);
   await screenshot('sonac-settings-desktop.png');
   const darkPanel = await evaluate(`getComputedStyle(document.querySelector('.launcher-settings-group .settings-group')).backgroundColor`);
   await evaluate(`(async()=>apply(await launcher.setPreference('lightMode',true),false))()`);

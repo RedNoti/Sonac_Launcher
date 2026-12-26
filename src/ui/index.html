@@ -817,6 +817,7 @@
           <button id="favorite-selection" class="icon-button" aria-label="즐겨찾기 추가" data-glyph="fsStar" hidden></button>
         </div>
         <div class="selection-group">
+          <button id="share-selection" class="icon-button" aria-label="공유 링크 만들기" data-glyph="share" hidden></button>
           <button id="download-selection" class="icon-button" aria-label="다운로드" data-glyph="fsDownload"></button>
           <button id="rename-selection" class="icon-button" aria-label="이름 바꾸기" data-glyph="fsRename" hidden></button>
           <button id="extract-selection" class="icon-button" aria-label="ZIP 압축 풀기" data-glyph="fsExtract" hidden></button>
@@ -859,6 +860,25 @@
       <label>폴더 이름<input name="name" maxlength="255" required></label>
       <p id="mkdir-error" class="notice" role="alert" hidden></p>
       <footer class="dialog-actions"><button type="submit" class="primary">만들기</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="share-dialog" aria-labelledby="share-title">
+    <header class="dialog-header"><h2 id="share-title">파일·폴더 공유</h2>
+      <button class="close" data-close="share-dialog" aria-label="닫기">×</button></header>
+    <form id="share-form">
+      <label>공유할 항목<input id="share-path" readonly></label>
+      <p class="muted">링크를 가진 사람이 NAS에서 이 항목을 열 수 있습니다.</p>
+      <details id="share-options"><summary>비밀번호·만료일 설정</summary>
+        <label>비밀번호 (선택)<input name="password" type="password" maxlength="128" autocomplete="new-password"></label>
+        <label>만료일 (선택)<input name="expires" type="date"></label>
+      </details>
+      <div id="share-result" hidden>
+        <label>공유 링크<input id="share-url" readonly></label>
+        <button type="button" id="share-copy">링크 복사</button>
+      </div>
+      <p id="share-error" class="notice" role="status" hidden></p>
+      <footer class="dialog-actions"><button type="submit" id="share-create" class="primary">공유 링크 만들기</button></footer>
     </form>
   </dialog>
 

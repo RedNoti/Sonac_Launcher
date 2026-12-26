@@ -172,6 +172,7 @@ pub fn run() {
             nas::admin::nas_admin_read,
             nas::files::nas_mkdir,
             nas::files::nas_rename,
+            nas::files::nas_share,
             nas::files::nas_delete,
             nas::files::nas_move,
             nas::files::nas_extract,

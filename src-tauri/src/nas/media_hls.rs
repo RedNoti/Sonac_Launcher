@@ -79,12 +79,16 @@ fn valid_asset(asset: &str) -> bool {
 }
 async fn read(mut response: Response, limit: usize) -> Result<Vec<u8>> {
     if !response.status().is_success() {
-        return Err(match response.status().as_u16() {
-            401 | 403 => "영상 서버 접근 권한을 확인하세요.",
+        let status = response.status().as_u16();
+        return Err(format!("{} (HTTP {status})", match status {
+            401 => "영상 서버 계정에 다시 로그인하세요.",
+            403 => "영상 라이브러리 권한을 확인하세요. libraries.json의 NAS 주소·경로·allowedUids가 현재 계정과 일치해야 합니다.",
+            404 => "영상 서버의 NAS 공유 경로에서 파일을 찾지 못했습니다. 서버 PC의 폴더 접근 권한과 미디어 서버 연결 주소를 확인하세요.",
+            422 => "FFprobe가 영상 정보를 읽지 못했습니다. 서버의 FFprobe 경로·NAS 권한·영상 형식을 확인하세요.",
             429 => "영상 서버가 사용 중입니다. 잠시 후 다시 재생하세요.",
+            502 | 503 | 504 => "영상 서비스에 연결하지 못했습니다. 통합 백엔드 실행 상태와 영상 설정을 확인하세요.",
             _ => "영상 분할 서버가 재생을 준비하지 못했습니다.",
-        }
-        .into());
+        }));
     }
     if response
         .content_length()

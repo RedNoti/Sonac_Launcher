@@ -2920,3 +2920,11 @@ body.nas-pointer-dragging, body.nas-pointer-dragging * { user-select: none !impo
   .subtitle-setting-row { grid-template-columns: 78px minmax(40px, 1fr) 42px; gap: 8px; }
   .settings-backup-actions { flex-wrap: wrap; }
 }
+
+#share-dialog { width: min(620px, calc(100vw - 32px)); }
+#share-path, #share-url { min-width: 0; width: 100%; }
+#share-options { margin-block: 16px; }
+#share-options summary { cursor: pointer; color: var(--muted); margin-bottom: 12px; }
+#share-options label + label { margin-top: 12px; }
+#share-result { margin-top: 16px; }
+#share-result button { margin-top: 12px; }

@@ -151,6 +151,7 @@
     remoteWrites: enabled => call('nas_remote_writes', { enabled }),
     download: (folder, paths) => call('nas_download', { folder, paths, updates: channel(info => transferListener?.(info)) }),
     mkdir: (folder, input) => prompted('nas_mkdir', { folder, input }),
+    shareFile: (folder, selected, password, expires) => call('nas_share', { folder, selected, password, expires }),
     renameFile: (folder, selected, input) => call('nas_rename', { folder, selected, input }),
     delete: (source, folder, paths) => prompted('nas_delete', { source, folder, paths }),
     moveNas: (folder, paths, destination, copy = false) => prompted('nas_move', { folder, paths, destination, copy }, info => transferListener?.(info)),

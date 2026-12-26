@@ -19,7 +19,7 @@ pub(super) async fn discover(session: &NasSession, name: &'static str) -> Result
         .send()
         .await
         .map_err(network_error)?;
-    api(&dsm_data(response).await?, &session.origin, name, 2)
+    api(&dsm_data(response).await?, &session.origin, name, if name == "SYNO.FileStation.Sharing" { 3 } else { 2 })
 }
 
 fn name(input: &str) -> Result<&str> {
@@ -542,4 +542,115 @@ async fn extract_webdav(session:&NasSession,entry:&Value,folder:&str,dirname:Opt
     let result:Result<()>=async{let mut pending=vec![(local,target.clone())];let mut index=0;while let Some((local,remote))=pending.pop(){let mut entries=tokio::fs::read_dir(local).await.map_err(|_|"압축 파일을 읽을 수 없습니다.")?;while let Some(entry)=entries.next_entry().await.map_err(|_|"압축 파일을 읽을 수 없습니다.")?{index+=1;if index>20000{return Err("압축 파일 항목이 너무 많습니다.".into());}let name=entry.file_name().to_str().ok_or("압축 파일 이름을 확인하세요.")?.to_owned();require_writes(session)?;if entry.file_type().await.map_err(|_|"압축 파일을 확인하세요.")?.is_dir(){session.create_folder(&remote,&name).await?;pending.push((entry.path(),format!("{}/{name}",remote.trim_end_matches('/'))));}else{session.upload_file(&remote,&entry.path(),&name,false,updates,index).await?;}}}
         if let Some(dirname)=dirname{let final_path=format!("{}/{dirname}",folder.trim_end_matches('/'));dav.move_file(&target,&final_path,true,false).await?;}Ok(())}.await;
     if result.is_err()&&staged.is_some(){let _=dav.send("DELETE",&target,true,&[],None).await;}result?;Ok(json!(dirname))
+}
+
+
+/// Create DSM's own sharing link using the current authenticated NAS session.
+#[tauri::command]
+pub async fn nas_share(
+    state: State<'_, NasState>, folder: String, selected: String,
+    password: String, expires: String,
+) -> Result<Value> {
+    let session = connection(&state).await?;
+    if session.provider != "synology" || session.dav.is_some() {
+        return Err("공유 링크는 Synology NAS에서 사용할 수 있습니다.".into());
+    }
+    if !valid_folder(&folder) || !valid_folder(&selected) || selected == "/" {
+        return Err("공유할 파일 또는 폴더를 선택하세요.".into());
+    }
+    if password.len() > 128 || !valid_share_date(&expires) {
+        return Err("비밀번호 또는 만료일을 확인하세요.".into());
+    }
+    let entries = list_with_recovery(&state, &folder).await?;
+    if !entries.iter().any(|entry| entry["path"] == selected) {
+        return Err("선택한 항목이 바뀌었습니다. 새로고침하세요.".into());
+    }
+    create_sharing(&session, &selected, &password, &expires).await
+}
+async fn create_sharing(session: &NasSession, selected: &str, password: &str, expires: &str) -> Result<Value> {
+    let endpoint = discover(session, "SYNO.FileStation.Sharing").await?;
+    let paths = json!([selected]).to_string();
+    let secret = json!(password).to_string();
+    let date = json!(if expires.is_empty() { "0" } else { expires }).to_string();
+    let result = session.request(&endpoint, "create", &[("path", &paths), ("password", &secret), ("date_expired", &date)]).await?;
+    let link = result["links"].as_array().and_then(|links| links.first()).ok_or("NAS가 공유 링크를 반환하지 않았습니다.")?;
+    if link["error"].as_u64().unwrap_or(0) != 0 {
+        return Err("NAS에서 공유 링크를 만들지 못했습니다. 공유 권한을 확인하세요.".into());
+    }
+    let url = link["url"].as_str().ok_or("공유 링크 주소를 확인하세요.")?;
+    let parsed = Url::parse(url).map_err(|_| "공유 링크 주소를 확인하세요.")?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() || !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("공유 링크 주소를 확인하세요.".into());
+    }
+    Ok(json!({"url":url,"path":selected}))
+}
+fn valid_share_date(value: &str) -> bool {
+    if value.is_empty() { return true; }
+    let bytes = value.as_bytes();
+    if bytes.len()!=10 || bytes[4]!=b'-' || bytes[7]!=b'-' { return false; }
+    if !bytes.iter().enumerate().all(|(i,b)| i==4 || i==7 || b.is_ascii_digit()) { return false; }
+    let year = value[..4].parse::<u32>().unwrap_or(0);
+    let month = value[5..7].parse::<u32>().unwrap_or(0);
+    let day = value[8..].parse::<u32>().unwrap_or(0);
+    let max = match month { 4|6|9|11=>30, 2=>if year%4==0 && (year%100!=0 || year%400==0) {29} else {28}, 1|3|5|7|8|10|12=>31, _=>0 };
+    year>=1970 && day>0 && day<=max
+}
+#[cfg(test)]
+mod sharing_tests {
+    use super::*;
+    #[test]
+    fn creates_file_and_folder_links_with_authenticated_dsm_v3() {
+        use std::{io::{BufRead, BufReader, Read, Write}, net::TcpListener};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let server = std::thread::spawn(move || {
+            for step in 0..8 {
+                let (socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut reader = BufReader::new(socket);
+                let mut request = String::new(); reader.read_line(&mut request).unwrap();
+                let mut headers = String::new();
+                loop { let mut line=String::new(); reader.read_line(&mut line).unwrap(); if line=="\r\n" { break; } assert!(!line.is_empty()); headers.push_str(&line.to_ascii_lowercase()); }
+                let length = headers.lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse::<usize>().ok()).unwrap_or(0);
+                let mut body=vec![0;length]; reader.read_exact(&mut body).unwrap();
+                let form: std::collections::HashMap<String,String> = Url::parse(&format!("http://test/?{}",String::from_utf8(body).unwrap())).unwrap().query_pairs().into_owned().collect();
+                let data = if request.starts_with("GET ") {
+                    json!({(AUTH):{"path":"auth.cgi","minVersion":3,"maxVersion":7},(LIST):{"path":"entry.cgi","minVersion":2,"maxVersion":2},"SYNO.FileStation.Sharing":{"path":"entry.cgi","minVersion":1,"maxVersion":3}})
+                } else {
+                    match form["method"].as_str() {
+                        "login"=>json!({"sid":"sharing-session","synotoken":"sharing-token"}),
+                        "list_share"=>json!({"shares":[],"total":0}),
+                        "logout"=>json!({}),
+                        "create"=>{
+                            assert!(headers.contains("cookie: id=sharing-session"));
+                            assert!(headers.contains("x-syno-token: sharing-token"));
+                            assert_eq!(form["api"],"SYNO.FileStation.Sharing"); assert_eq!(form["version"],"3");
+                            let expected = if step==4 { "/Shared/clip.mp4" } else { "/Shared/영상" };
+                            assert_eq!(serde_json::from_str::<Value>(&form["path"]).unwrap(), json!([expected]));
+                            assert_eq!(form["password"], if step==4 { "\"sample\"" } else { "\"\"" });
+                            assert_eq!(form["date_expired"], if step==4 { "\"2027-01-31\"" } else { "\"0\"" });
+                            json!({"links":[{"path":expected,"error":0,"url":"https://nas.test/sharing/example"}]})
+                        },
+                        method=>panic!("Unexpected {method}"),
+                    }
+                };
+                let body=json!({"success":true,"data":data}).to_string();
+                write!(reader.into_inner(),"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+            }
+        });
+        tauri::async_runtime::block_on(async {
+            let secret=credentials::NasSecret{password:"fixture".into(),device_id:String::new()};
+            let session=NasSession::authenticate(Client::builder().timeout(Duration::from_secs(5)).build().unwrap(),origin,"Test","fixture",&secret,"",false).await.unwrap();
+            for (path,password,expires) in [("/Shared/clip.mp4","sample","2027-01-31"),("/Shared/영상","","")] {
+                assert_eq!(create_sharing(&session,path,password,expires).await.unwrap()["url"],"https://nas.test/sharing/example");
+            }
+            session.logout().await.unwrap();
+        });
+        server.join().unwrap();
+    }
+    #[test]
+    fn validates_share_expiration() {
+        for value in ["", "2028-02-29", "2026-12-31"] { assert!(valid_share_date(value)); }
+        for value in ["2026-02-29", "2026-04-31", "2026-00-10", "2026-12-00", "２０２６-01-01", "2026-1-01"] { assert!(!valid_share_date(value)); }
+    }
 }
