@@ -509,9 +509,12 @@
     <div class="video-layout">
       <section class="video-content" aria-label="영상 재생">
         <div id="video-stage" class="video-stage">
+          <div class="video-viewport">
           <video id="video-playback" playsinline preload="none" aria-label="영상 재생"></video>
           <div id="video-loading" class="video-loading" role="status" hidden>
             <span class="signin-spinner" aria-hidden="true"></span><span id="video-loading-text"></span>
+          </div>
+          <div id="video-caption-overlay" class="video-caption-overlay" aria-live="off" hidden></div>
           </div>
           <div class="video-transport">
             <input id="video-seek" type="range" min="0" max="1" value="0" step="0.1" aria-label="영상 재생 위치" disabled>
@@ -524,6 +527,9 @@
           </div>
         </div>
         <p id="video-current" class="work-meta">영상을 선택하세요</p>
+        <details id="video-subtitle-panel" class="video-subtitle-panel">
+          <summary>자막 설정</summary>
+          <div class="video-subtitle-body">
         <div class="video-subtitle-controls">
           <label>NAS 자막
             <select id="video-subtitle"><option value="">자막 끄기</option></select>
@@ -532,6 +538,17 @@
           <input id="video-subtitle-input" type="file" accept=".srt,.vtt,.ass,.ssa,.smi" hidden>
         </div>
         <p id="video-subtitle-status" class="work-meta" role="status" hidden></p>
+            <div class="subtitle-languages" role="group" aria-label="자막 줄 표시">
+              <button id="subtitle-original" type="button" aria-pressed="true">원문</button>
+              <button id="subtitle-pronunciation" type="button" aria-pressed="true">발음</button>
+              <button id="subtitle-translation" type="button" aria-pressed="true">번역</button>
+            </div>
+            <p class="subtitle-line-hint work-meta">자막의 1·2·3번째 줄을 원문·발음·번역으로 구분해 표시합니다.</p>
+            <label class="subtitle-setting-row" for="subtitle-size"><span>글자 크기</span><input id="subtitle-size" type="range" min="14" max="48" step="1" value="24"><output id="subtitle-size-value" for="subtitle-size">24px</output></label>
+            <label class="subtitle-setting-row" for="subtitle-opacity"><span>배경 진하기</span><input id="subtitle-opacity" type="range" min="0" max="100" step="1" value="60"><output id="subtitle-opacity-value" for="subtitle-opacity">60%</output></label>
+            <div class="subtitle-timing"><output id="subtitle-sync" aria-live="polite">싱크 0.0초</output><button id="subtitle-earlier" type="button" aria-label="자막을 0.5초 빠르게">−0.5초</button><button id="subtitle-later" type="button" aria-label="자막을 0.5초 늦게">+0.5초</button><button id="subtitle-position" type="button">자막 위치: 아래</button><button id="subtitle-reset" type="button">기본값</button></div>
+          </div>
+        </details>
         <p id="video-status" class="notice" role="status" hidden></p>
       </section>
       <ul id="video-list" class="media-playlist" aria-label="영상 목록"></ul>
@@ -577,14 +594,10 @@
         </div>
       </section>
       <section id="settings-launcher" class="settings-section" aria-labelledby="settings-launcher-title" hidden>
-        <h2 id="settings-launcher-title" tabindex="-1">런처</h2>
-        <div class="settings-group">
-          <div class="setting-option settings-backup-option">
-            <span>설정 백업 <small>저장소·동기화·화면·프로젝트 구성을 저장합니다. 비밀번호와 로그인 토큰은 포함하지 않습니다.</small></span>
-            <div class="settings-backup-actions"><button id="settings-backup-export" type="button">백업 저장</button><button id="settings-backup-import" type="button">불러오기</button></div>
-          </div>
-          <div class="setting-option appearance-option">
-            <span class="appearance-caption"><span>화면 모드</span><span class="appearance-divider" aria-hidden="true">|</span><span class="appearance-mode-label" aria-live="polite"><span id="appearance-mode-text">다크 모드</span></span></span>
+<h2 id="settings-launcher-title" tabindex="-1">런처</h2>
+<section class="launcher-settings-group" aria-labelledby="launcher-group-display"><h3 id="launcher-group-display">화면</h3><div class="settings-group">
+<div class="setting-option appearance-option">
+            <span class="setting-copy"><span class="appearance-caption"><span>화면 모드</span><span class="appearance-divider" aria-hidden="true">|</span><span class="appearance-mode-label" aria-live="polite"><span id="appearance-mode-text">다크 모드</span></span></span><small>다크 모드와 라이트 모드를 전환합니다.</small></span>
             <button class="appearance-toggle" id="settings-appearance" type="button" role="switch" aria-checked="true" aria-label="다크 모드 사용">
       <span class="knob"></span>
       <span class="ripple"></span>
@@ -604,66 +617,76 @@
       </svg>
     </button>
           </div>
-          <label class="setting-option">
-            <span>영상 서버 분할 재생 <small>소낙 서버에서 작은 구간을 변환합니다. 새로 여는 영상부터 적용합니다. 최대 1080p·30fps이며, 끄면 기존 원본 재생을 사용합니다.</small></span>
-            <input id="settings-video-streaming" class="setting-switch" type="checkbox" role="switch">
-          </label>
-          <label class="setting-option media-server-option" for="settings-media-server">
-            <span>영상 서버 주소 <small>서버 계정 로그인과 관리자에게 허용된 NAS 라이브러리가 필요합니다.</small></span>
-            <input id="settings-media-server" type="url" placeholder="https://sonacai.o-r.kr" spellcheck="false" autocomplete="off">
-          </label>
-          <label class="setting-option ui-scale-option" for="settings-ui-scale">
+<label class="setting-option ui-scale-option" for="settings-ui-scale">
             <span>화면 크기 <small>아이콘과 글자를 함께 조절합니다.</small></span>
             <span class="ui-scale-control"><input id="settings-ui-scale" type="range" min="80" max="140" step="5" value="100"><output id="settings-ui-scale-value" for="settings-ui-scale">100%</output></span>
           </label>
-          <label class="setting-option">
-            <span><span id="settings-tray-label">메뉴 막대 아이콘 표시</span> <small>아이콘에서 런처를 다시 열 수 있습니다.</small></span>
-            <input id="settings-tray" class="setting-switch" type="checkbox" role="switch">
-          </label>
-          <label class="setting-option">
-            <span>창을 닫아도 백그라운드 실행 <small>동기화·서버 작업을 유지합니다. 완전히 종료하려면 트레이 메뉴에서 종료하세요.</small></span>
-            <input id="settings-background" class="setting-switch" type="checkbox" role="switch">
-          </label>
-          <div class="setting-option"><span>백그라운드로 보내기 <small>메뉴 막대·트레이 아이콘에서 다시 열 수 있습니다.</small></span><button id="settings-background-now" type="button" class="secondary">백그라운드 실행</button></div>
-          <label class="setting-option">
+</div></section>
+<section class="launcher-settings-group" aria-labelledby="launcher-group-startup"><h3 id="launcher-group-startup">시작 및 백그라운드</h3><div class="settings-group">
+<label class="setting-option">
             <span>PC 로그인 시 자동 시작</span>
             <input id="settings-launch" class="setting-switch" type="checkbox" role="switch">
           </label>
-
-          <label class="setting-option">
-            <span>파일 작업 확인창 생략 <small>업로드·이동·삭제를 바로 실행합니다. 필수 보안 확인은 항상 표시됩니다.</small></span>
+<label class="setting-option">
+            <span><span id="settings-tray-label">메뉴 막대 아이콘 표시</span> <small>아이콘에서 런처를 다시 열 수 있습니다.</small></span>
+            <input id="settings-tray" class="setting-switch" type="checkbox" role="switch">
+          </label>
+<label class="setting-option">
+            <span>창을 닫아도 백그라운드 실행 <small>동기화·서버 작업을 유지합니다.<br>완전히 종료하려면 트레이 메뉴에서 종료하세요.</small></span>
+            <input id="settings-background" class="setting-switch" type="checkbox" role="switch">
+          </label>
+<div class="setting-option"><span>백그라운드로 보내기 <small>메뉴 막대·트레이 아이콘에서 다시 열 수 있습니다.</small></span><button id="settings-background-now" type="button" class="secondary">백그라운드 실행</button></div>
+</div></section>
+<section class="launcher-settings-group" aria-labelledby="launcher-group-streaming"><h3 id="launcher-group-streaming">영상 서버</h3><div class="settings-group">
+<label class="setting-option">
+            <span>영상 서버 분할 재생 <small>소낙 서버에서 작은 구간을 변환합니다.<br>새로 여는 영상부터 적용합니다.<br>최대 1080p·30fps이며, 끄면 기존 원본 재생을 사용합니다.</small></span>
+            <input id="settings-video-streaming" class="setting-switch" type="checkbox" role="switch">
+          </label>
+<label class="setting-option media-server-option" for="settings-media-server">
+            <span>영상 서버 주소 <small>서버 계정 로그인과 관리자에게 허용된 NAS 라이브러리가 필요합니다.</small></span>
+            <input id="settings-media-server" type="url" placeholder="https://sonacai.o-r.kr" spellcheck="false" autocomplete="off">
+          </label>
+</div></section>
+<section class="launcher-settings-group" aria-labelledby="launcher-group-files"><h3 id="launcher-group-files">파일 작업</h3><div class="settings-group">
+<label class="setting-option">
+            <span>파일 작업 확인창 생략 <small>업로드·이동·삭제를 바로 실행합니다.<br>필수 보안 확인은 항상 표시됩니다.</small></span>
             <input id="settings-skip-file-confirmations" class="setting-switch" type="checkbox" role="switch">
           </label>
-          <label class="setting-option">
-            <span>동기화 충돌 확인 <small>내용이 다르고 서버 파일이 더 최신이 아니거나 날짜를 비교할 수 없으면 확인합니다. 자동 동기화는 확인 대상을 건너뜁니다.</small></span>
-            <input id="settings-sync-conflict-ask" class="setting-switch" type="checkbox" role="switch">
-          </label>
-          <label class="setting-option">
-            <span>확인을 끈 경우 <small>동기화하는 NAS·GitHub 파일에 적용됩니다.</small></span>
-            <select id="settings-sync-conflict-policy" aria-label="동기화 충돌 기본 처리">
-              <option value="keep">PC 파일 유지</option><option value="replace">서버 파일로 교체</option>
-            </select>
-          </label>
-          <label class="setting-option">
+<label class="setting-option">
             <span>압축 풀기 선택창 생략 <small>일반 파일 작업 확인과 별도로 적용됩니다.</small></span>
             <input id="settings-skip-extract-confirmation" class="setting-switch" type="checkbox" role="switch">
           </label>
-          <label class="setting-option">
+<label class="setting-option setting-dependent">
             <span>압축 풀기 기본 위치 <small>확인창을 생략할 때 사용할 위치입니다.</small></span>
             <select id="settings-extract-destination" aria-label="압축 풀기 기본 위치">
               <option value="folder">새 폴더</option><option value="here">현재 폴더</option>
             </select>
           </label>
-          <div class="setting-option">
+</div></section>
+<section class="launcher-settings-group" aria-labelledby="launcher-group-sync"><h3 id="launcher-group-sync">동기화</h3><div class="settings-group">
+<label class="setting-option">
+            <span>동기화 충돌 확인 <small>내용이 다르고 서버 파일이 더 최신이 아니거나<br>날짜를 비교할 수 없으면 확인합니다.<br>자동 동기화는 확인 대상을 건너뜁니다.</small></span>
+            <input id="settings-sync-conflict-ask" class="setting-switch" type="checkbox" role="switch">
+          </label>
+<label class="setting-option setting-dependent">
+            <span>확인을 끈 경우 <small>동기화하는 NAS·GitHub 파일에 적용됩니다.</small></span>
+            <select id="settings-sync-conflict-policy" aria-label="동기화 충돌 기본 처리">
+              <option value="keep">PC 파일 유지</option><option value="replace">서버 파일로 교체</option>
+            </select>
+          </label>
+</div></section>
+<section class="launcher-settings-group" aria-labelledby="launcher-group-about"><h3 id="launcher-group-about">백업 및 앱 정보</h3><div class="settings-group">
+<div class="setting-option settings-backup-option">
+            <span>설정 백업 <small>저장소·동기화·화면·프로젝트 구성을 저장합니다.<br>비밀번호와 로그인 토큰은 포함하지 않습니다.</small></span>
+            <div class="settings-backup-actions"><button id="settings-backup-export" type="button">백업 저장</button><button id="settings-backup-import" type="button">불러오기</button></div>
+          </div>
+<div class="setting-option">
             <span>앱 버전 <small id="settings-version"></small></span>
             <button id="account-update-check" type="button" aria-live="polite">업데이트 확인</button>
-          </div>
-        </div>
-        <div class="settings-actions"><button id="usage-edit" type="button">사용할 기능 변경</button>
-          <div id="uninstall-help" class="muted" hidden>로그인·설정·캐시까지 지우려면 앱 및 로컬 데이터 삭제를 선택하세요. NAS 원본과 별도 동기화·다운로드 파일은 유지됩니다.</div>
-          <button id="uninstall-mac" type="button" class="danger" hidden>런처 삭제</button>
-        </div>
-      </section>
+          </div><div id="uninstall-setting" class="setting-option" hidden><span>소낙 런처 제거<small id="uninstall-help" hidden></small></span><button id="uninstall-mac" type="button" class="danger" hidden>런처 삭제</button></div>
+</div></section>
+<div class="settings-actions"><button id="usage-edit" type="button">사용할 기능 변경</button></div>
+</section>
       <section id="settings-media" class="settings-section" aria-labelledby="settings-media-title" hidden>
         <h2 id="settings-media-title" tabindex="-1">미디어</h2>
         <div class="settings-group">

@@ -1,0 +1,102 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const { existsSync } = require('node:fs');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const os = require('node:os');
+const chrome = [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(file => file && existsSync(file));
+
+test('settings groups, fresh folder paths and subtitle controls work in the real page at desktop/mobile sizes', {skip:!chrome,timeout:45000},async t=>{
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'sonac-video-settings-'));
+  const browser = spawn(chrome, ['--headless', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', '--user-data-dir=' + path.join(directory, 'profile'), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let socket;
+  t.after(async () => { socket?.close(); browser.kill(); await fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
+  const endpoint = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('Chrome startup timeout')), 15000);
+    let log = '';
+    browser.stderr.on('data', bytes => { log += bytes; const match = /DevTools listening on (ws:\/\/\S+)/u.exec(log); if (match) { clearTimeout(timer); resolve(match[1]); } });
+    browser.once('error', error => { clearTimeout(timer); reject(error); });
+  });
+  socket = new WebSocket(endpoint);
+  await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
+  let next = 0;
+  const pending = new Map();
+  socket.addEventListener('message', event => { const reply = JSON.parse(event.data); const item = pending.get(reply.id); if (item) { pending.delete(reply.id); reply.error ? item.reject(Error(reply.error.message)) : item.resolve(reply.result); } });
+  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => { const id = ++next; const timer = setTimeout(() => { pending.delete(id); reject(Error('Chrome command timed out: '+method)); }, 10000); pending.set(id, { resolve: value => { clearTimeout(timer); resolve(value); }, reject: error => { clearTimeout(timer); reject(error); } }); socket.send(JSON.stringify({ id, method, params, sessionId })); });
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  const command = (method, params) => send(method, params, sessionId);
+  const evaluate = async expression => {
+    const reply = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture: true });
+    if (reply.exceptionDetails) throw Error(reply.exceptionDetails.exception?.description || reply.exceptionDetails.text);
+    return reply.result.value;
+  };
+  const http=require('node:http');
+  const server=http.createServer(async(request,response)=>{
+    const name=new URL(request.url,'http://localhost').pathname;
+    const filename=name==='/'?'index.html':name.slice(1);
+    if(filename.split('/').includes('..')){response.writeHead(400);response.end();return;}
+    try{
+      let bytes=await fs.readFile(path.join(process.cwd(),'src/ui',filename));
+      if(filename==='index.html')bytes=Buffer.from(bytes.toString().replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]+>/u,''));
+      response.setHeader('Content-Type',filename.endsWith('.html')?'text/html':/\.m?js$/u.test(filename)?'text/javascript':filename.endsWith('.css')?'text/css':'application/octet-stream');response.end(bytes);
+    }catch{response.writeHead(404);response.end();}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await command('Page.enable');await command('Runtime.enable');
+  await command('Emulation.setDeviceMetricsOverride',{width:1280,height:1000,deviceScaleFactor:1,mobile:false});
+  await command('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/'});
+  async function until(expression){for(let i=0;i<150;i++){if(await evaluate(expression))return;await new Promise(r=>setTimeout(r,30));}throw Error('Page did not reach '+expression);}
+  await until('typeof apply==="function" && typeof subtitleRenderer!=="undefined" && !!subtitleRenderer');
+  await evaluate(`(async()=>{const value=await launcher.login({url:'https://nas.example.test',user:'test',name:'Test NAS'});value.packaged=true;value.uiScale=100;apply(value,false);openSettings('launcher');})()`);
+  await until('!document.getElementById("settings-launcher").hidden && !document.getElementById("settings-page").hidden');
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.launcher-settings-group > h3'),e=>e.textContent)`),['화면','시작 및 백그라운드','영상 서버','파일 작업','동기화','백업 및 앱 정보']);
+  assert.equal(await evaluate(`document.getElementById('settings-backup-export').closest('.launcher-settings-group').querySelector('h3').textContent`),'백업 및 앱 정보');
+  assert.equal(await evaluate(`document.getElementById('uninstall-mac').closest('.settings-group')===document.getElementById('settings-backup-export').closest('.settings-group')`),true);
+  const screenshot=async name=>{const result=await command('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(os.tmpdir(),name),Buffer.from(result.data,'base64'));};
+  await until('!pageTransition');
+  await screenshot('sonac-settings-desktop.png');
+  const darkPanel = await evaluate(`getComputedStyle(document.querySelector('.launcher-settings-group .settings-group')).backgroundColor`);
+  await evaluate(`(async()=>apply(await launcher.setPreference('lightMode',true),false))()`);
+  assert.equal(await evaluate(`document.documentElement.dataset.theme`),'light');
+  assert.notEqual(await evaluate(`getComputedStyle(document.querySelector('.launcher-settings-group .settings-group')).backgroundColor`),darkPanel);
+  await evaluate(`(async()=>apply(await launcher.setPreference('lightMode',false),false))()`);
+  await evaluate(`(async()=>{launcher.mediaFolder=async(kind,folder)=>{const before=await launcher.state();const next=await launcher.setPreference('settings',{...before.settings,mediaFolders:{...before.settings.mediaFolders,[kind]:folder}});return {entries:[],subtitles:[],state:next};};document.querySelector('[data-settings-section=media]').click();})()`);
+  await until('!document.getElementById("settings-media").hidden');
+  await evaluate(`loadMediaFolder('video','/5. 미디어 파일/영상',true)`);
+  assert.equal(await evaluate(`document.getElementById('settings-video-folder').textContent`),'/5. 미디어 파일/영상');
+  await evaluate(`document.querySelector('[data-settings-section=launcher]').click()`);await until('!document.getElementById("settings-launcher").hidden');
+  await command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
+  await evaluate(`new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))`);
+  assert.equal(await evaluate(`document.documentElement.scrollWidth<=innerWidth+1`),true,'Settings must not overflow horizontally');
+  await screenshot('sonac-settings-mobile.png');
+  await command('Emulation.setDeviceMetricsOverride',{width:1280,height:1000,deviceScaleFactor:1,mobile:false});
+  await evaluate(`settingsOpen=false;showMediaPlayer('video');document.getElementById('video-subtitle-panel').open=true;`);
+  await until('!document.getElementById("video-page").hidden');
+  await evaluate(`players.video.selected={name:'test.mp4',path:'/test.mp4',folder:'/'};const track=videoPlayback.addTextTrack('subtitles','Test');track.mode='hidden';track.addCue(new VTTCue(0,30,'原文\\n발음\\n번역'));drawVideoSubtitles();selectNasSubtitle('embedded:0');`);
+  await until('document.getElementById("video-caption-overlay").children.length===3');
+  await evaluate(`document.getElementById('subtitle-pronunciation').click();document.getElementById('subtitle-size').value=36;document.getElementById('subtitle-size').dispatchEvent(new Event('input'));document.getElementById('subtitle-position').click();`);
+  await until('state.subtitleSettings?.fontSize===36 && state.subtitleSettings?.lines?.[1]===false');
+  assert.equal(await evaluate(`getComputedStyle(document.getElementById('video-caption-overlay')).fontSize`),'36px');
+  assert.equal(await evaluate(`document.getElementById('video-caption-overlay').dataset.position`),'top');
+  assert.deepEqual(await evaluate(`Array.from(document.getElementById('video-caption-overlay').children,e=>e.textContent)`),['原文','번역']);
+  assert.equal(await evaluate(`videoPlayback.textTracks[0].mode`),'hidden','Custom captions must not duplicate native captions');
+  await evaluate(`players.video.entries=[{name:'영상 01.mp4',path:players.video.folder+'/test.mp4',folder:players.video.folder},{name:'영상 02.mp4',path:players.video.folder+'/샘플/two.mp4',folder:players.video.folder+'/샘플'}];players.video.selected=players.video.entries[0];drawVideoLibrary(players.video);drawMediaList('video');`);
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.video-folder-name'),e=>e.textContent)`),['기본 폴더','샘플']);
+  await screenshot('sonac-video-layout.png');
+  await evaluate(`(async()=>{window.captionTestCanvas=document.createElement('canvas');captionTestCanvas.width=320;captionTestCanvas.height=180;const ctx=captionTestCanvas.getContext('2d');ctx.fillStyle='#26364d';ctx.fillRect(0,0,320,180);window.captionTestStream=captionTestCanvas.captureStream(5);window.captionTestTimer=setInterval(()=>ctx.fillRect(0,0,320,180),100);videoPlayback.srcObject=captionTestStream;videoPlayback.muted=true;await videoPlayback.play();await document.getElementById('video-stage').requestFullscreen();})()`);
+  assert.equal(await evaluate(`document.fullscreenElement?.id`),'video-stage');
+  assert.equal(await evaluate(`document.getElementById('video-caption-overlay').hidden`),false);
+  assert.equal(await evaluate(`document.fullscreenElement.contains(document.getElementById('video-caption-overlay'))`),true);
+  await until(`document.getElementById('video-stage').classList.contains('controls-hidden')`);
+  await evaluate(`document.getElementById('video-stage').dispatchEvent(new Event('pointermove'))`);
+  assert.equal(await evaluate(`document.getElementById('video-stage').classList.contains('controls-hidden')`),false);
+  await screenshot('sonac-video-fullscreen.png');
+  await evaluate(`(async()=>{videoPlayback.pause();captionTestStream.getTracks().forEach(track=>track.stop());clearInterval(captionTestTimer);videoPlayback.srcObject=null;await document.exitFullscreen();})()`);
+  await command('Emulation.setDeviceMetricsOverride',{width:780,height:900,deviceScaleFactor:1,mobile:false});
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.video-layout')).gridTemplateColumns.split(' ').length`),1,'Playlist must move below the player by 800px');
+  await evaluate(`clearSubtitle()`);
+  assert.equal(await evaluate(`document.getElementById('video-caption-overlay').hidden`),true);
+});

@@ -37,6 +37,10 @@ let videoOpen = false;
 let fileVideoReturn;
 let subtitleUrl;
 let subtitleRequest;
+let subtitleRenderer, subtitleDraft, subtitleSaveTimer;
+let subtitleRevision = 0;
+let subtitleSaveQueue = Promise.resolve();
+let normalizeSubtitleSettings = value => ({ fontSize:24, backgroundOpacity:60, offsetSeconds:0, position:'bottom', lines:[true,true,true], ...value });
 const players = {
   audio: { entries: [], name: '음악' },
   video: { entries: [], subtitles: [], name: '영상' }
@@ -370,6 +374,7 @@ function showPage() {
     window.closeServerProjectMenu();
     if (logProject) closeServerLogs();
   }
+  drawSubtitleSettings();
   $('settings-page').hidden = !showSettings;
   if (showSettings) drawSettings();
   const returningToChat = $('ai-home').hidden && !choosing && !showSettings && showAi;
@@ -1816,6 +1821,7 @@ function drawSettings() {
   $('settings-skip-file-confirmations').checked = !!state.skipFileConfirmations;
   $('settings-skip-extract-confirmation').checked = !!state.skipExtractConfirmation;
   $('settings-extract-destination').value = state.extractInPlace ? 'here' : 'folder';
+  $('settings-extract-destination').disabled = !state.skipExtractConfirmation;
   $('account-writes').checked = !!settings?.remoteWrites;
   $('settings-auto-sync').checked = !!settings?.automatic;
   $('settings-sync-schedule').value = state.syncSchedule?.mode || 'daily';
@@ -1833,9 +1839,12 @@ function drawSettings() {
   $('uninstall-mac').hidden = !['darwin', 'win32'].includes(api.platform) || !state.packaged;
   $('uninstall-mac').textContent = api.platform === 'win32' ? 'Windows 앱 제거 열기' : '런처 삭제';
   $('uninstall-help').hidden = $('uninstall-mac').hidden;
-  $('uninstall-help').textContent = api.platform === 'win32' ? 'Windows 설정에서 소낙 런처를 제거하면 내부 데이터 삭제 여부를 묻습니다. 설정을 보관하거나 함께 삭제할 수 있습니다.' : '앱만 삭제하거나 로그인·설정·메일·AI 대화·캐시·내장 서버 데이터를 함께 삭제할 수 있습니다. NAS 원본과 별도 동기화·다운로드 파일은 유지됩니다.';
+  $('uninstall-help').textContent = api.platform === 'win32' ? 'Windows 설정에서 소낙 런처를 제거하면 내부 데이터 삭제 여부를 묻습니다.\n설정을 보관하거나 함께 삭제할 수 있습니다.' : '앱만 삭제하거나 로그인·설정·메일·AI 대화·캐시·내장 서버 데이터를 함께 삭제할 수 있습니다.\nNAS 원본과 별도 동기화·다운로드 파일은 유지됩니다.';
+  $('uninstall-setting').hidden = $('uninstall-mac').hidden;
   for (const kind of Object.keys(players)) {
-    $('settings-' + kind + '-folder').textContent = settings?.mediaFolders?.[kind] || '지정되지 않음';
+    const path = settings?.mediaFolders?.[kind] || '지정되지 않음';
+    $('settings-' + kind + '-folder').textContent = path;
+    $('settings-' + kind + '-folder').title = path;
   }
   if (!connected && ['sync', 'media'].includes(settingsSection)) settingsSection = 'account';
   for (const control of settingsSections) {
@@ -2625,6 +2634,7 @@ function openMediaPlayer(kind) {
 
 function clearSubtitle() {
   subtitleRequest = undefined;
+  subtitleRenderer?.select(undefined);
   const playback = $('video-playback');
   playback.querySelector('track')?.remove();
   for (const track of playback.textTracks) {
@@ -2722,9 +2732,14 @@ async function loadMediaFolder(kind, folder, fromSettings = false) {
   const statusId = fromSettings ? 'settings-media-status' : kind + '-status';
   notice(statusId, 'NAS 폴더를 불러오는 중…');
   try {
-    const { entries, subtitles, truncated, skipped } = await api.mediaFolder(kind, folder);
+    const { entries, subtitles, truncated, skipped, state: updated } = await api.mediaFolder(kind, folder);
     if (player.loading !== request) return;
     player.folder = folder;
+    if (updated) apply(updated);
+    else {
+      state.settings = { ...state.settings, mediaFolders:{ ...state.settings?.mediaFolders, [kind]:folder } };
+      if (showSettings) drawSettings();
+    }
     const compare = (a, b) => a.localeCompare(b, 'ko', { numeric: true });
     player.entries = entries.sort((a, b) => compare(a.folder || '', b.folder || '') || compare(a.name, b.name));
     if (kind === 'audio') drawMusicLibrary(player.entries);
@@ -2757,19 +2772,22 @@ async function loadVideoSubtitle(read, label) {
   try {
     const bytes = await read();
     const { subtitleVtt } = await import('./media/media-subtitles.mjs');
+    const renderer = await subtitleRendererReady;
     if (subtitleRequest !== request) return;
     const content = subtitleVtt(bytes);
     subtitleUrl = URL.createObjectURL(new Blob([content], { type: 'text/vtt' }));
     const track = document.createElement('track');
     track.kind = 'subtitles';
     track.label = label;
-    track.default = true;
+    track.default = false;
     track.src = subtitleUrl;
     track.addEventListener('error', () => {
       if (subtitleRequest === request) notice('video-subtitle-status', '자막을 표시할 수 없습니다.', true);
     });
+    track.addEventListener('load', () => { if (subtitleRequest === request) renderer.refresh(); });
     playback.append(track);
-    track.track.mode = 'showing';
+    track.track.mode = 'hidden';
+    renderer.select(track.track);
     notice('video-subtitle-status', '적용된 자막 · ' + label);
   } catch (error) {
     if (subtitleRequest === request) notice('video-subtitle-status', error.message, true);
@@ -2814,7 +2832,9 @@ function selectNasSubtitle(path) {
     clearSubtitle();
     const track = embeddedVideoSubtitles()[Number(path.slice(9))];
     if (track) {
-      track.mode = 'showing';
+      const request = subtitleRequest = Symbol();
+      track.mode = 'hidden';
+      void subtitleRendererReady.then(renderer => { if (subtitleRequest === request) renderer.select(track); });
       $('video-subtitle').value = path;
     }
     return;
@@ -2825,9 +2845,44 @@ function selectNasSubtitle(path) {
   $('video-subtitle').value = file.path;
 }
 
+function drawSubtitleSettings() {
+  const value = normalizeSubtitleSettings(subtitleDraft || state.subtitleSettings);
+  subtitleRenderer?.configure(value);
+  $('subtitle-size').value = value.fontSize;
+  $('subtitle-size-value').textContent = value.fontSize + 'px';
+  $('subtitle-opacity').value = value.backgroundOpacity;
+  $('subtitle-opacity-value').textContent = value.backgroundOpacity + '%';
+  $('subtitle-sync').textContent = '싱크 ' + (value.offsetSeconds > 0 ? '+' : '') + value.offsetSeconds.toFixed(1) + '초';
+  $('subtitle-sync').title = '양수는 자막을 늦게, 음수는 빠르게 표시합니다.';
+  $('subtitle-earlier').disabled = value.offsetSeconds <= -600;
+  $('subtitle-later').disabled = value.offsetSeconds >= 600;
+  $('subtitle-position').textContent = '자막 위치: ' + (value.position === 'top' ? '위' : '아래');
+  ['subtitle-original','subtitle-pronunciation','subtitle-translation'].forEach((id,index) => $(id).setAttribute('aria-pressed',String(value.lines[index])));
+}
+function saveSubtitleSettings(patch) {
+  subtitleDraft = normalizeSubtitleSettings({ ...normalizeSubtitleSettings(subtitleDraft || state.subtitleSettings), ...patch });
+  const revision = ++subtitleRevision;
+  drawSubtitleSettings();
+  clearTimeout(subtitleSaveTimer);
+  subtitleSaveTimer = setTimeout(() => {
+    const value = subtitleDraft;
+    subtitleSaveQueue = subtitleSaveQueue.then(async () => {
+      if (revision !== subtitleRevision) return;
+      try {
+        const next = await api.setPreference('subtitleSettings', value);
+        if (revision === subtitleRevision) { subtitleDraft = undefined; apply(next); }
+      } catch (error) {
+        if (revision === subtitleRevision) { subtitleDraft = undefined; drawSubtitleSettings(); notice('video-subtitle-status',error.message,true); }
+      }
+    });
+  }, 250);
+}
+
 function showVideoLoading(message = '') {
   $('video-loading-text').textContent = message;
   $('video-loading').hidden = !message;
+  $('video-play').classList.toggle('is-buffering',!!message);
+  queueMicrotask(wakeVideoControls);
 }
 
 function drawVideoTransport() {
@@ -3307,6 +3362,35 @@ for (const kind of Object.keys(players)) {
   $('settings-' + kind + '-pick').addEventListener('click', () => pickMediaFolder(kind));
 }
 const videoPlayback = $('video-playback');
+const subtitleRendererReady = import('./media/subtitle-player.mjs').then(module => {
+  normalizeSubtitleSettings = module.subtitleSettings;
+  subtitleRenderer = module.createSubtitleRenderer(videoPlayback,$('video-caption-overlay'));
+  drawSubtitleSettings();
+  return subtitleRenderer;
+}).catch(error => {notice('video-subtitle-status',error.message,true);throw error;});
+for (const [id,key] of [['subtitle-size','fontSize'],['subtitle-opacity','backgroundOpacity']]) {
+  $(id).addEventListener('input',event => saveSubtitleSettings({[key]:Number(event.currentTarget.value)}));
+}
+['subtitle-original','subtitle-pronunciation','subtitle-translation'].forEach((id,index) => $(id).addEventListener('click',() => {
+  const value = normalizeSubtitleSettings(subtitleDraft || state.subtitleSettings); value.lines[index] = !value.lines[index]; saveSubtitleSettings({lines:value.lines});
+}));
+for (const [id,delta] of [['subtitle-earlier',-0.5],['subtitle-later',0.5]]) $(id).addEventListener('click',() => saveSubtitleSettings({offsetSeconds:normalizeSubtitleSettings(subtitleDraft || state.subtitleSettings).offsetSeconds+delta}));
+$('subtitle-position').addEventListener('click',() => saveSubtitleSettings({position:normalizeSubtitleSettings(subtitleDraft || state.subtitleSettings).position === 'top' ? 'bottom':'top'}));
+$('subtitle-reset').addEventListener('click',() => saveSubtitleSettings({fontSize:24,backgroundOpacity:60,offsetSeconds:0,position:'bottom',lines:[true,true,true]}));
+let videoControlsTimer;
+function wakeVideoControls() {
+  clearTimeout(videoControlsTimer);
+  $('video-stage').classList.remove('controls-hidden');
+  if (document.fullscreenElement === $('video-stage') && !videoPlayback.paused && !videoPlayback.ended && $('video-loading').hidden) {
+    videoControlsTimer = setTimeout(() => {
+      if (!$('video-stage').querySelector('.video-transport:focus-within')) $('video-stage').classList.add('controls-hidden');
+    },3000);
+  }
+}
+for (const event of ['pointermove','pointerdown','focusin','focusout','keydown']) $('video-stage').addEventListener(event,wakeVideoControls);
+for (const event of ['play','pause','ended','waiting','playing','seeking','seeked']) videoPlayback.addEventListener(event,wakeVideoControls);
+document.addEventListener('fullscreenchange',wakeVideoControls);
+
 videoPlayback.textTracks.addEventListener('addtrack', drawVideoSubtitles);
 for (const event of ['loadstart', 'waiting', 'seeking', 'seeked', 'timeupdate', 'loadedmetadata', 'canplay', 'playing', 'pause', 'ended', 'error']) {
   videoPlayback.addEventListener(event, () => {

@@ -566,7 +566,9 @@ pub async fn media_folder(
     data["workspaces"][&id]["mediaFolders"][&kind] = json!(folder);
     settings::write(&app, &data)?;
     *state.settings.lock().await = Some(data);
-    Ok(json!({"entries":entries,"subtitles":subtitles,"truncated":truncated,"skipped":skipped}))
+    drop(_guard);
+    let snapshot=super::nas_state(app,state.clone()).await?;
+    Ok(json!({"entries":entries,"subtitles":subtitles,"truncated":truncated,"skipped":skipped,"state":snapshot}))
 }
 #[tauri::command]
 pub async fn media_subtitle(

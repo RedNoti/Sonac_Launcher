@@ -7,7 +7,7 @@ use tauri_plugin_dialog::DialogExt;
 const LIMIT: usize = 8 * 1024 * 1024;
 const FIELDS: &[&str] = &[
     "usageMode", "usageFeatures", "profiles", "activeProfile", "workspaces", "uiScale",
-    "lightMode", "skipFileConfirmations", "extractInPlace", "extractPromptPreference",
+    "lightMode", "subtitleSettings", "skipFileConfirmations", "extractInPlace", "extractPromptPreference",
     "syncConflictPolicy", "syncSchedule", "terminalCommands", "serverFiles", "monitoring",
     "launchAtLogin", "backgroundExecution", "hideMenuBarIcon", "videoStreaming", "mediaServerUrl",
 ];
@@ -54,6 +54,7 @@ fn restore(current: &Value, backup: &Value) -> Result<Value> {
             return Err("백업의 사용 기능을 확인하세요.".into());
         }
     }
+    if let Some(value)=config.get("subtitleSettings"){subtitles::validate(value)?;}
     if let Some(schedule) = config.get("syncSchedule") { background::validate_schedule(schedule)?; }
     let mut updated = current.clone();
     for key in FIELDS {
@@ -177,6 +178,14 @@ pub async fn nas_settings_backup(app: AppHandle, state: State<'_, NasState>, act
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn subtitle_preferences_round_trip_and_reject_invalid_imports() {
+        let value=json!({"subtitleSettings":{"fontSize":32,"backgroundOpacity":70,"offsetSeconds":-0.5,"position":"top","lines":[true,false,true]}});
+        let backup=export(&value);
+        assert_eq!(restore(&json!({}),&backup).unwrap()["subtitleSettings"],value["subtitleSettings"]);
+        let mut invalid=backup;invalid["settings"]["subtitleSettings"]["offsetSeconds"]=json!(0.1);
+        assert!(restore(&value,&invalid).is_err());
+    }
     #[test]
     fn backup_round_trip_preserves_settings_without_exporting_credentials() {
         let url="https://nas.example.test:5001";let id=settings::storage_profile_id("synology",url,"user");
