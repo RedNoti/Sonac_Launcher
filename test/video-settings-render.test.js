@@ -55,6 +55,8 @@ test('settings groups, fresh folder paths and subtitle controls work in the real
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.launcher-settings-group > h3'),e=>e.textContent)`),['화면','시작 및 백그라운드','영상 서버','파일 작업','동기화','백업 및 앱 정보']);
   assert.equal(await evaluate(`document.getElementById('settings-backup-export').closest('.launcher-settings-group').querySelector('h3').textContent`),'백업 및 앱 정보');
   assert.equal(await evaluate(`document.getElementById('uninstall-mac').closest('.settings-group')===document.getElementById('settings-backup-export').closest('.settings-group')`),true);
+  assert.equal(await evaluate(`document.getElementById('settings-background-now')`),null);
+  assert.equal(await evaluate(`Math.abs(document.querySelector('#settings-sync-policy > span').getBoundingClientRect().left-document.getElementById('settings-sync-conflict-ask').closest('.setting-option').querySelector('span').getBoundingClientRect().left)<1`),true,'Conflict policy text must align with the row above');
   const screenshot=async name=>{const result=await command('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(os.tmpdir(),name),Buffer.from(result.data,'base64'));};
   await until('!pageTransition');
   await screenshot('sonac-settings-desktop.png');

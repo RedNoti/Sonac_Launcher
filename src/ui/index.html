@@ -628,18 +628,17 @@
             <input id="settings-launch" class="setting-switch" type="checkbox" role="switch">
           </label>
 <label class="setting-option">
-            <span><span id="settings-tray-label">메뉴 막대 아이콘 표시</span> <small>아이콘에서 런처를 다시 열 수 있습니다.</small></span>
+            <span><span id="settings-tray-label">메뉴 막대 아이콘 표시</span> <small id="settings-tray-help">아이콘에서 런처를 다시 열 수 있습니다.</small></span>
             <input id="settings-tray" class="setting-switch" type="checkbox" role="switch">
           </label>
 <label class="setting-option">
-            <span>창을 닫아도 백그라운드 실행 <small>동기화·서버 작업을 유지합니다.<br>완전히 종료하려면 트레이 메뉴에서 종료하세요.</small></span>
+            <span>창을 닫아도 백그라운드 실행 <small id="settings-background-help">동기화·서버 작업을 유지합니다.<br>완전히 종료하려면 트레이 메뉴에서 종료하세요.</small></span>
             <input id="settings-background" class="setting-switch" type="checkbox" role="switch">
           </label>
-<div class="setting-option"><span>백그라운드로 보내기 <small>메뉴 막대·트레이 아이콘에서 다시 열 수 있습니다.</small></span><button id="settings-background-now" type="button" class="secondary">백그라운드 실행</button></div>
 </div></section>
 <section class="launcher-settings-group" aria-labelledby="launcher-group-streaming"><h3 id="launcher-group-streaming">영상 서버</h3><div class="settings-group">
 <label class="setting-option">
-            <span>영상 서버 분할 재생 <small>소낙 서버에서 작은 구간을 변환합니다.<br>새로 여는 영상부터 적용합니다.<br>최대 1080p·30fps이며, 끄면 기존 원본 재생을 사용합니다.</small></span>
+            <span>영상 서버 분할 재생 <small>소낙 서버에서 작은 구간을 변환합니다.<br>새로 여는 영상부터 적용합니다.<br>최대 1080p·60fps이며, 끄면 기존 원본 재생을 사용합니다.</small></span>
             <input id="settings-video-streaming" class="setting-switch" type="checkbox" role="switch">
           </label>
 <label class="setting-option media-server-option" for="settings-media-server">
@@ -668,7 +667,7 @@
             <span>동기화 충돌 확인 <small>내용이 다르고 서버 파일이 더 최신이 아니거나<br>날짜를 비교할 수 없으면 확인합니다.<br>자동 동기화는 확인 대상을 건너뜁니다.</small></span>
             <input id="settings-sync-conflict-ask" class="setting-switch" type="checkbox" role="switch">
           </label>
-<label class="setting-option setting-dependent">
+<label id="settings-sync-policy" class="setting-option setting-dependent">
             <span>확인을 끈 경우 <small>동기화하는 NAS·GitHub 파일에 적용됩니다.</small></span>
             <select id="settings-sync-conflict-policy" aria-label="동기화 충돌 기본 처리">
               <option value="keep">PC 파일 유지</option><option value="replace">서버 파일로 교체</option>

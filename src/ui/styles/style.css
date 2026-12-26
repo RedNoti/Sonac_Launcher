@@ -2862,6 +2862,7 @@ body.nas-pointer-dragging, body.nas-pointer-dragging * { user-select: none !impo
 .setting-option small { line-height: 1.7; word-break: keep-all; overflow-wrap: anywhere; white-space: pre-line; }
 .setting-option > :is(button, input.setting-switch, select) { flex-shrink: 0; }
 .setting-option.setting-dependent { padding-inline-start: 18px; }
+#settings-sync-policy { padding-inline-start: 0; }
 .setting-option.setting-dependent select { width: min(280px, 100%); }
 .setting-copy { display: block; }
 #settings-audio-folder, #settings-video-folder { word-break: normal; overflow-wrap: anywhere; user-select: text; }

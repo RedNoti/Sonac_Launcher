@@ -1,7 +1,7 @@
 {
   "name": "sonac_launcher",
   "productName": "sonac launcher",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "Windows·macOS·Linux용 개인 파일 런처",
   "private": true,
   "scripts": {
@@ -27,5 +27,5 @@
     "@tauri-apps/cli": "2.13.1",
     "undici": "8.13.1"
   },
-  "releaseVersion": "0.7.3"
+  "releaseVersion": "0.7.4"
 }

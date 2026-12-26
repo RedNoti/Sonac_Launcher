@@ -1814,6 +1814,9 @@ function drawSettings() {
   $('settings-tray').checked = !!state.trayVisible;
   $('settings-launch').checked = !!state.launchAtLogin;
   $('settings-background').checked = !!state.backgroundExecution;
+  const mac = api.platform === 'darwin';
+  $('settings-tray-help').textContent = mac ? '메뉴 막대 아이콘 표시만 변경합니다.' : '아이콘에서 런처를 다시 열 수 있습니다.';
+  $('settings-background-help').textContent = mac ? '동기화·서버 작업을 유지합니다.\nDock에서 다시 열고 앱 메뉴에서 종료할 수 있습니다.' : '동기화·서버 작업을 유지합니다.\n완전히 종료하려면 트레이 메뉴에서 종료하세요.';
   drawAppearanceControl();
   $('settings-sync-conflict-ask').checked = state.syncConflictPolicy !== 'keep' && state.syncConflictPolicy !== 'replace';
   $('settings-sync-conflict-policy').disabled = $('settings-sync-conflict-ask').checked;
@@ -4180,7 +4183,6 @@ function closeSettings() {
   else $(state.usageMode==='mail'?'mail-back':'signin-settings').focus();
   settingsTrigger = undefined;
 }
-$('settings-background-now').addEventListener('click', busy($('settings-background-now'), async () => apply(await api.sendBackground()), error => toast(error.message)));
 const uninstallMac = $('uninstall-mac');
 uninstallMac.addEventListener('click', busy(uninstallMac, () => api.uninstallLauncher(), error => toast(error.message)));
 $('settings-back').addEventListener('click', () => navigate(closeSettings));

@@ -5,6 +5,51 @@ pub struct DesktopState {
     visible: AtomicBool,
     background: AtomicBool,
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Preferences {
+    visible: bool,
+    background: bool,
+}
+fn preferences(data: &Value, independent: bool) -> Preferences {
+    let background = data["backgroundExecution"]
+        .as_bool()
+        .unwrap_or(data["hideMenuBarIcon"] != true);
+    Preferences {
+        background,
+        visible: data["hideMenuBarIcon"] != true || (!independent && background),
+    }
+}
+fn update_preferences(
+    data: &mut Value,
+    name: &str,
+    value: bool,
+    independent: bool,
+) -> Result<Preferences> {
+    // Freeze the migrated default before changing icon visibility, otherwise
+    // older settings without an explicit background value would still couple them.
+    if independent && name == "trayVisible" {
+        data["backgroundExecution"] = json!(preferences(data, true).background);
+    }
+    match name {
+        "trayVisible" => {
+            data["hideMenuBarIcon"] = json!(!value);
+            if !independent && !value {
+                data["backgroundExecution"] = json!(false);
+            }
+        }
+        "backgroundExecution" => {
+            data["backgroundExecution"] = json!(value);
+            if !independent && value {
+                data["hideMenuBarIcon"] = json!(false);
+            }
+        }
+        _ => return Err("데스크톱 설정을 확인하세요.".into()),
+    }
+    Ok(preferences(data, independent))
+}
+fn keep_running(background: bool, visible: bool, independent: bool) -> bool {
+    background && (independent || visible)
+}
 #[cfg(desktop)]
 pub(super) fn tray(app: &AppHandle, visible: bool) -> Result<()> {
     if let Some(tray) = app.tray_by_id("launcher") {
@@ -81,24 +126,26 @@ pub(crate) fn initialize(app: &AppHandle, state: &NasState) -> Result<()> {
                 .set_zoom(settings::ui_scale(&data["uiScale"]) as f64 / 100.0)
                 .map_err(|_| "화면 배율을 적용할 수 없습니다.")?;
         }
-        let background = data["backgroundExecution"]
-            .as_bool()
-            .unwrap_or(data["hideMenuBarIcon"] != true);
+        let prefs = preferences(&data, cfg!(target_os = "macos"));
         state
             .desktop
             .background
-            .store(background, Ordering::Release);
-        let visible = background || data["hideMenuBarIcon"] != true;
-        tray(app, visible)?;
-        state.desktop.visible.store(visible, Ordering::Release);
+            .store(prefs.background, Ordering::Release);
+        tray(app, prefs.visible)?;
+        state
+            .desktop
+            .visible
+            .store(prefs.visible, Ordering::Release);
         if let Some(window) = app.get_webview_window("main") {
             let handle = app.clone();
             window.on_window_event(move |event| {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     let state = handle.state::<NasState>();
-                    if state.desktop.background.load(Ordering::Acquire)
-                        && state.desktop.visible.load(Ordering::Acquire)
-                    {
+                    if keep_running(
+                        state.desktop.background.load(Ordering::Acquire),
+                        state.desktop.visible.load(Ordering::Acquire),
+                        cfg!(target_os = "macos"),
+                    ) {
                         api.prevent_close();
                         if let Some(window) = handle.get_webview_window("main") {
                             let _ = window.hide();
@@ -123,6 +170,7 @@ pub(super) async fn preference(
     #[cfg(desktop)]
     {
         let mut data = app_settings(app, state).await?;
+        let mut behavior = None;
         if name == "launchAtLogin" {
             use tauri_plugin_autostart::ManagerExt;
             if value {
@@ -132,26 +180,29 @@ pub(super) async fn preference(
             }
             .map_err(|_| "시작 프로그램 설정을 변경할 수 없습니다.")?;
             data["launchAtLogin"] = json!(value);
-        } else if name == "trayVisible" {
-            tray(app, value)?;
-            state.desktop.visible.store(value, Ordering::Release);
-            data["hideMenuBarIcon"] = json!(!value);
-            if !value {
-                data["backgroundExecution"] = json!(false);
-                state.desktop.background.store(false, Ordering::Release);
-            }
-        } else if name == "backgroundExecution" {
-            if value {
-                tray(app, true)?;
-                state.desktop.visible.store(true, Ordering::Release);
-                data["hideMenuBarIcon"] = json!(false);
-            }
-            data["backgroundExecution"] = json!(value);
-            state.desktop.background.store(value, Ordering::Release);
+        } else if matches!(name, "trayVisible" | "backgroundExecution") {
+            let prefs = update_preferences(&mut data, name, value, cfg!(target_os = "macos"))?;
+            tray(app, prefs.visible)?;
+            behavior = Some(prefs);
         } else {
             return Err("데스크톱 설정을 확인하세요.".into());
         }
-        settings::write(app, &data)?;
+        if let Err(error) = settings::write(app, &data) {
+            if behavior.is_some() {
+                let _ = tray(app, state.desktop.visible.load(Ordering::Acquire));
+            }
+            return Err(error);
+        }
+        if let Some(prefs) = behavior {
+            state
+                .desktop
+                .visible
+                .store(prefs.visible, Ordering::Release);
+            state
+                .desktop
+                .background
+                .store(prefs.background, Ordering::Release);
+        }
         *state.settings.lock().await = Some(data);
         return Ok(());
     }
@@ -159,6 +210,61 @@ pub(super) async fn preference(
     {
         let _ = (app, state, name, value);
         Err("이 설정은 데스크톱에서 사용할 수 있습니다.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mac_hidden_menu_bar_and_background_survive_toggles_and_restart() {
+        let mut legacy = json!({});
+        assert_eq!(
+            update_preferences(&mut legacy, "trayVisible", false, true).unwrap(),
+            Preferences {
+                visible: false,
+                background: true
+            }
+        );
+        let mut data = json!({"hideMenuBarIcon":true,"backgroundExecution":false});
+        let on = update_preferences(&mut data, "backgroundExecution", true, true).unwrap();
+        assert_eq!(
+            on,
+            Preferences {
+                visible: false,
+                background: true
+            }
+        );
+        assert!(keep_running(on.background, on.visible, true));
+        assert_eq!(preferences(&data, true), on);
+        update_preferences(&mut data, "trayVisible", true, true).unwrap();
+        assert_eq!(
+            update_preferences(&mut data, "trayVisible", false, true).unwrap(),
+            on
+        );
+        let off = update_preferences(&mut data, "backgroundExecution", false, true).unwrap();
+        assert!(!keep_running(off.background, off.visible, true));
+        assert!(!off.visible);
+    }
+    #[test]
+    fn other_desktops_keep_an_accessible_tray_for_hidden_windows() {
+        let mut data = json!({"hideMenuBarIcon":true});
+        assert_eq!(
+            update_preferences(&mut data, "backgroundExecution", true, false).unwrap(),
+            Preferences {
+                visible: true,
+                background: true
+            }
+        );
+        let hidden = update_preferences(&mut data, "trayVisible", false, false).unwrap();
+        assert_eq!(
+            hidden,
+            Preferences {
+                visible: false,
+                background: false
+            }
+        );
+        assert!(!keep_running(true, false, false));
     }
 }
 #[tauri::command]
