@@ -8,6 +8,8 @@ type Result<T> = std::result::Result<T, String>;
 
 #[cfg(any(target_os = "windows", test))]
 mod windows;
+#[cfg(any(target_os = "macos", test))]
+mod macos;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,8 +40,15 @@ fn entry(id: &str) -> Result<keyring::Entry> {
 }
 
 pub fn read(id: &str) -> Result<Option<NasSecret>> {
+    #[cfg(target_os = "macos")]
+    {
+        return macos::read(id)?.map(|record| {
+            let secret: NasSecret = serde_json::from_str(&record).map_err(|_| "저장된 NAS 로그인 정보를 확인할 수 없습니다.")?;
+            secret.validate()?;
+            Ok(secret)
+        }).transpose();
+    }
     #[cfg(any(
-        target_os = "macos",
         target_os = "windows",
         target_os = "ios",
         target_os = "linux"
@@ -70,8 +79,12 @@ pub fn read(id: &str) -> Result<Option<NasSecret>> {
 
 pub fn store(id: &str, secret: &NasSecret) -> Result<()> {
     secret.validate()?;
+    #[cfg(target_os = "macos")]
+    {
+        let record = serde_json::to_string(secret).map_err(|_| "NAS 로그인 정보를 저장할 수 없습니다.")?;
+        return macos::store(id, &record);
+    }
     #[cfg(any(
-        target_os = "macos",
         target_os = "windows",
         target_os = "ios",
         target_os = "linux"
@@ -263,8 +276,16 @@ pub fn account_remove(id: &str) -> Result<()> {
 }
 
 pub fn remove(id: &str) -> Result<()> {
-    #[cfg(any(target_os="macos",target_os="windows",target_os="ios",target_os="linux"))]
+    #[cfg(target_os="macos")]
+    { return macos::remove(id); }
+    #[cfg(any(target_os="windows",target_os="ios",target_os="linux"))]
     { match entry(id)?.delete_credential() { Ok(())|Err(keyring::Error::NoEntry)=>Ok(()),Err(_)=>Err("운영체제 보안 저장소에서 NAS 계정을 지울 수 없습니다.".into()) } }
     #[cfg(not(any(target_os="macos",target_os="windows",target_os="ios",target_os="linux")))]
     { let _=id; Ok(()) }
+}
+
+/// Drop native session-only credential data during normal app shutdown.
+pub(crate) fn clear_session() {
+    #[cfg(target_os="macos")]
+    macos::clear_session();
 }

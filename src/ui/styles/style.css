@@ -2934,3 +2934,5 @@ body.nas-pointer-dragging, body.nas-pointer-dragging * { user-select: none !impo
 #share-options label + label { margin-top: 12px; }
 #share-result { margin-top: 16px; }
 #share-result button { margin-top: 12px; }
+
+#settings-features-title { margin: 28px 0 12px; }

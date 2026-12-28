@@ -201,6 +201,7 @@ pub fn run() {
             #[cfg(target_os="macos")]
             if matches!(event,tauri::RunEvent::Reopen{..}){use tauri::Manager;if let Some(window)=app.get_webview_window("main"){let _=window.show();let _=window.unminimize();let _=window.set_focus();}}
             if matches!(event,tauri::RunEvent::Exit) {
+                credentials::clear_session();
                 use tauri::Manager;
                 nas::server::shutdown(&app.state::<nas::NasState>());
                 app.state::<terminal::TerminalState>().shutdown();

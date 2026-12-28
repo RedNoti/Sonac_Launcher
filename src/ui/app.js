@@ -2219,7 +2219,7 @@ function fileLabel(file, className) {
   }
   const art = make('span', '', 'file-art');
   art.append(icon(fileIcon(file), '#a9c6f8'));
-  label.append(art, make('span', file.name));
+  label.append(art, make('span', file.name, 'file-entry-name'));
   fileThumbnails.observe(art, file, browserMode, browserPath);
   return label;
 }
@@ -4771,13 +4771,25 @@ function canDropOnNas() {
 
 function nasDropDestination(event, local, drag) {
   if (!canDropOnNas()) return;
-  const folder = event.target.closest('[data-drop-folder]');
-  if (folder && (!local || event.target.closest('[data-file-path]')?.closest('[data-drop-folder]') === folder)) {
-    const path = folder.dataset.dropFolder;
-    if (path === '/' || (!local && (!drag || path === drag.folder || drag.paths.some(source => path === source || path.startsWith(source + '/'))))) return;
-    return { path, element: folder, folder: local };
+  if (local) {
+    const current = browserPath !== '/' ? { path: browserPath, element: $('browser-results') } : undefined;
+    const item = event.target.closest('[data-file-path]');
+    const folder = item?.closest('[data-drop-folder]');
+    if (!folder || folder.dataset.dropFolder === '/') return current;
+    // Card padding, the empty icon frame and the other table columns belong to
+    // the current directory. Only the visible folder icon/name is a folder hit.
+    const hit = [...item.querySelectorAll('.file-art .ui-icon, .file-entry-name')].some(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && event.clientX >= rect.left && event.clientX < rect.right && event.clientY >= rect.top && event.clientY < rect.bottom;
+    });
+    return hit ? { path: folder.dataset.dropFolder, element: folder, folder: true } : current;
   }
-  if (local && browserPath !== '/') return { path: browserPath, element: $('browser-results') };
+  const folder = event.target.closest('[data-drop-folder]');
+  if (folder) {
+    const path = folder.dataset.dropFolder;
+    if (path === '/' || !drag || path === drag.folder || drag.paths.some(source => path === source || path.startsWith(source + '/'))) return;
+    return { path, element: folder, folder: false };
+  }
 }
 
 function highlightNasDrop(target) {
@@ -4813,13 +4825,11 @@ nasUploadHint.hidden = true;
 nasUploadHint.setAttribute('role', 'status');
 document.body.append(nasUploadHint);
 const nasUploadDrop = window.createNasUploadDrop({
-  change(target, pending) {
+  change(target) {
     clearNasDropTarget();
     if (!canDropOnNas()) { nasUploadHint.hidden = true; return; }
-    nasUploadHint.hidden = !target && !pending;
-    if (pending) {
-      nasUploadHint.textContent = '이 폴더에 올리려면 잠시 멈춘 뒤 놓으세요';
-    } else if (target) {
+    nasUploadHint.hidden = !target;
+    if (target) {
       highlightNasDrop(target);
       nasUploadHint.textContent = (target.folder ? target.path.split('/').at(-1) : '현재 폴더') + '에 업로드';
     }
@@ -4829,7 +4839,7 @@ function finishNasUploadDrop(target, point, files) {
   const destination = nasUploadDrop.resolve(target, point, true);
   nasUploadDrop.reset();
   if (destination) uploadNasFiles(destination.path, files);
-  else if (target?.folder) toast('폴더 위에 잠시 멈춰 업로드 대상 표시가 뜬 뒤 놓으세요.');
+  else if (canDropOnNas() && browserPath === '/') toast('업로드할 공유 폴더를 먼저 여세요.');
 }
 nasDropZone.addEventListener('dragstart', event => {
   if (event.target.closest('[data-file-path]')) event.preventDefault();
@@ -4850,6 +4860,8 @@ document.addEventListener('scroll', () => nasUploadDrop.reset(), true);
 nasDropZone.addEventListener('drop', event => {
   if (!draggingLocalFiles(event)) return;
   event.preventDefault();
+  // Tauri's native event supplies an expiring path selection ID, not File[].
+  if (api.nativeTitlebar === true) return;
   finishNasUploadDrop(nasDropDestination(event, true), { x: event.clientX, y: event.clientY }, Array.from(event.dataTransfer.files));
 });
 for (const type of ['dragover', 'drop']) {
@@ -5128,7 +5140,7 @@ window.addEventListener('sonac-native-drop', event => {
     return;
   }
   if (!canDropOnNas() || !nasDropZone.contains(element)) { nasUploadDrop.reset(); return; }
-  const target = nasDropDestination({ target: element }, true);
+  const target = nasDropDestination({ target: element, clientX: point.x, clientY: point.y }, true);
   if (phase === 'over') nasUploadDrop.resolve(target, point);
   else if (phase === 'drop' && typeof id === 'string') finishNasUploadDrop(target, point, id);
 });

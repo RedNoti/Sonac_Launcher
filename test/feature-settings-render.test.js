@@ -53,6 +53,8 @@ test('optional apps can be enabled while NAS remains connected', {skip:!chrome,t
   await until('typeof apply==="function" && typeof launcher.setUsageFeature==="function"');
   await evaluate(`(async()=>{await launcher.login({url:'https://nas.test',user:'test',name:'Test NAS'});const value=await launcher.setUsageMode(['nas']);apply(value,false);openSettings('account');})()`);
   await until('!pageTransition && !document.getElementById("settings-account").hidden');
+  const gaps=await evaluate(`(()=>{const title=document.getElementById('settings-features-title').getBoundingClientRect(),actions=document.querySelector('#settings-account > .settings-actions').getBoundingClientRect(),group=document.getElementById('settings-feature-mail').closest('.settings-group').getBoundingClientRect();return {above:title.top-actions.bottom,below:group.top-title.bottom};})()`);
+  assert(gaps.above>=24 && gaps.below>=12,JSON.stringify(gaps));
   assert.equal(await evaluate(`document.getElementById('settings-feature-mail').checked`),false);
   await evaluate(`document.getElementById('settings-feature-mail').click()`);
   await until(`!featureSaving && state.usageFeatures.includes('mail')`);
